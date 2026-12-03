@@ -1,0 +1,308 @@
+---
+title: "Foundational Models"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Foundational Models"
+  - "Agents"
+  - "Python"
+date: "2026-12-03"
+thumbnailText: "Foundational Models"
+description: "Từ init_chat_model đến create_agent: prompt, structured output và streaming với LangChain."
+---
+
+Foundational Models là nền tảng của hầu hết các ứng dụng AI hiện đại. Đây là những mô hình AI được huấn luyện trên lượng dữ liệu rất lớn và có khả năng thực hiện nhiều tác vụ như trả lời câu hỏi, tạo nội dung, làm theo instructions, phân tích thông tin và tạo dữ liệu có cấu trúc. 
+
+Trong LangChain, chúng ta có thể làm việc với các model thông qua một interface thống nhất, đồng thời xây dựng thêm prompt, agent, streaming và structured output phía trên model.
+
+## 1. Xây dựng với Foundational Models
+
+<StepSlider>
+
+<Step>
+
+## Khởi tạo và gọi Model
+
+Cách đơn giản nhất để sử dụng một model trong LangChain là `init_chat_model()`:
+
+```python
+from dotenv import load_dotenv
+load_dotenv()
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model(model="gpt-5-nano")
+
+response = model.invoke("What's the capital of the Moon?")
+
+print(response.content)
+```
+
+`init_chat_model()` giúp khởi tạo chat model, còn `invoke()` dùng để gửi input đến model và nhận response. Response không chỉ là một chuỗi text mà là một message object. Vì vậy chúng ta có thể lấy nội dung thông qua `response.content` hoặc kiểm tra thêm metadata:
+</Step>
+
+<Step>
+
+## Customizing Model
+
+Sau khi khởi tạo model, chúng ta có thể tùy chỉnh hành vi của model thông qua các tham số cấu hình. Một số tham số thường gặp gồm:
+
+- `temperature`: kiểm soát mức độ đa dạng của output.
+- `max_tokens`: giới hạn số token được tạo ra.
+- `timeout`: giới hạn thời gian chờ request.
+- `max_retries`: số lần tự động retry khi request thất bại.
+
+Ví dụ:
+
+```python
+model = init_chat_model(
+    model="gpt-5-nano",
+    temperature=0.7,
+    max_tokens=500,
+    timeout=30,
+    max_retries=2,
+)
+```
+
+</Step>
+
+<Step>
+
+## Model Providers
+
+LangChain cung cấp abstraction layer giúp application làm việc với nhiều **model providers** khác nhau mà vẫn giữ cách sử dụng tương tự.
+
+Ví dụ với OpenAI:
+
+```python
+model = init_chat_model(model="gpt-5-nano")
+```
+
+Hoặc Anthropic:
+
+```python
+model = init_chat_model(model="claude-sonnet-4-6")
+```
+
+Một số provider có integration riêng, chẳng hạn Google Gemini:
+
+```python
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(model="gemini-3.1-flash-lite")
+```
+
+</Step>
+
+<Step>
+
+## Từ Model đến Agent
+
+**Model** chủ yếu nhận input và tạo output. **Agent** nằm ở tầng cao hơn, sử dụng model để xử lý task và có thể kết hợp với tools.
+
+LangChain cung cấp `create_agent()` để tạo agent:
+
+```python
+from langchain.agents import create_agent
+
+agent = create_agent(model="gpt-5-nano")
+```
+
+Gửi message vào agent:
+
+```python
+from langchain.messages import HumanMessage
+
+response = agent.invoke({
+    "messages": [
+        HumanMessage(content="What's the capital of the Moon?")
+    ]
+})
+```
+
+Agent trả về **message history**, vì vậy có thể lấy response cuối cùng:
+
+```python
+print(response["messages"][-1].content)
+```
+
+</Step>
+
+<Step>
+
+## System Prompt
+
+Agent có thể được customize bằng `system_prompt`. System prompt định nghĩa behavior hoặc role mà model cần tuân theo.
+
+```python
+system_prompt = """
+You are a science fiction writer.
+Create a capital city at the user's request.
+"""
+
+scifi_agent = create_agent(
+    model="gpt-5-nano",
+    system_prompt=system_prompt
+)
+```
+
+Khi user hỏi:
+
+```python
+question = HumanMessage(content="What's the capital of the Moon?")
+
+response = scifi_agent.invoke({"messages": [question]})
+```
+
+model sẽ không đơn thuần trả lời như một câu hỏi factual mà sẽ dựa trên instruction để đóng vai một science-fiction writer.
+</Step>
+
+<Step>
+
+## Few-shot Prompting
+
+Ngoài instruction, chúng ta có thể cung cấp cho model một số examples để model hiểu pattern mà chúng ta mong muốn. Đây là kỹ thuật **few-shot prompting**.
+
+```python
+system_prompt = """
+
+You are a science fiction writer.
+Create a space capital city at the user's request.
+
+User: What is the capital of Mars?
+Scifi Writer: Marsialis
+
+User: What is the capital of Venus?
+Scifi Writer: Venusovia
+
+"""
+```
+
+Ở đây chúng ta cung cấp hai examples:
+
+```text
+Mars → Marsialis & Venus → Venusovia
+```
+
+Khi user hỏi về Moon, model có thể suy ra pattern tương tự và tạo ra một fictional capital name. Điểm khác biệt là **zero-shot prompting** chỉ cung cấp instruction, trong khi **few-shot prompting** cung cấp instruction kèm examples để định hướng behavior của model.
+
+</Step>
+
+<Step>
+
+## Structured Output với Pydantic
+
+Structured output cho phép định nghĩa schema mà model phải trả về. Với Python, có thể dùng Pydantic:
+
+```python
+from pydantic import BaseModel
+
+class CapitalInfo(BaseModel):
+    name: str
+    location: str
+    vibe: str
+    economy: str
+```
+
+Sau đó truyền schema vào `create_agent()` thông qua `response_format`:
+
+```python
+agent = create_agent(
+    model="gpt-5-nano",
+    system_prompt="Create a capital city at the user's request.",
+    response_format=CapitalInfo
+)
+```
+
+Khi invoke agent, structured data nằm trong `structured_response`:
+
+```python
+response = agent.invoke({
+    "messages": [
+        HumanMessage(content="What is the capital of The Moon?")
+    ]
+})
+```
+
+```python
+capital_info = response["structured_response"]
+```
+
+Vì `capital_info` là một Pydantic object, application có thể truy cập trực tiếp từng field:
+
+```python
+print(capital_info.name)
+print(capital_info.location)
+print(capital_info.vibe)
+print(capital_info.economy)
+```
+
+Điểm quan trọng: Structured prompting chỉ hướng dẫn model trả về text theo một format, còn Structured output tạo ra data theo schema để application có thể tiếp tục xử lý bằng code.
+
+</Step>
+
+</StepSlider>
+
+## 2. Message và Conversation History
+
+Agent trong LangChain làm việc với message. Một conversation có thể chứa nhiều message từ user và AI:
+
+```python
+from langchain.messages import HumanMessage, AIMessage
+
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="What's the capital of the Moon?"
+            ),
+            AIMessage(
+                content="The capital of the Moon is Luna City."
+            ),
+            HumanMessage(
+                content="Interesting, tell me more about Luna City"
+            )
+        ]
+    }
+)
+```
+
+Agent nhận toàn bộ message history này làm context để tạo response tiếp theo. Đây là nền tảng để xây dựng conversational AI thay vì chỉ gọi model bằng những request độc lập.
+
+## 3. Streaming Response
+
+Khi sử dụng `invoke()`, application thường phải chờ model tạo xong toàn bộ response. Với chatbot, điều này có thể khiến UI có cảm giác chậm. LangChain hỗ trợ streaming để nhận response từng phần khi model đang generate:
+
+```python
+for token, metadata in agent.stream(
+    {
+        "messages": [
+            HumanMessage(
+                content="Tell me all about Luna City, the capital of the Moon"
+            )
+        ]
+    },
+    stream_mode="messages"
+):
+    if token.content:
+        print(
+            token.content,
+            end="",
+            flush=True
+        )
+```
+
+streaming cho phép:
+
+```text
+User
+ ↓
+Agent
+ ↓
+Chunk
+ ↓
+Chunk
+ ↓
+Chunk
+ ↓
+Chunk
+```
