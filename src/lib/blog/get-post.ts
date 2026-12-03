@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { cacheLife, cacheTag } from "next/cache";
+// import { cacheLife, cacheTag } from "next/cache";
 import { compileBlogMdx } from "@/lib/blog/mdx";
 import { blogFilePath, isSafeSegment } from "@/lib/blog/paths";
 import type { BlogPost } from "@/lib/blog/types";
@@ -8,9 +8,9 @@ export async function getPost(
   category: string,
   slug: string,
 ): Promise<BlogPost | null> {
-  "use cache";
-  cacheTag(`blog:${category}:${slug}`);
-  cacheLife("max");
+  // "use cache";
+  // cacheTag(`blog:${category}:${slug}`);
+  // cacheLife("max");
 
   if (!isSafeSegment(category) || !isSafeSegment(slug)) {
     return null;
