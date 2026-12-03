@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" role="img" aria-labelledby="title desc">
+  <title id="title">LLM without a tool</title>
+  <desc id="desc">Flow diagram: User sends a question to the LLM, the LLM answers from Training Knowledge only, and returns an Answer.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="280" fill="#222222"/>
+  <!-- arrows -->
+  <line x1="238" y1="140" x2="298" y2="140" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="518" y1="140" x2="578" y2="140" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="898" y1="140" x2="958" y2="140" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <!-- boxes -->
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="30" y="90" width="200" height="100" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="130" y="140" dominant-baseline="central">User</text>
+
+    <rect x="310" y="90" width="200" height="100" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="410" y="140" dominant-baseline="central">LLM</text>
+
+    <rect x="590" y="90" width="300" height="100" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="740" y="140" dominant-baseline="central" font-size="24">Training Knowledge</text>
+
+    <rect x="970" y="90" width="200" height="100" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="1070" y="140" dominant-baseline="central">Answer</text>
+  </g>
+</svg>

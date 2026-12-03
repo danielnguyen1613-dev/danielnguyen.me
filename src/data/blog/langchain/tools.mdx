@@ -1,0 +1,113 @@
+---
+title: "Tools"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Tools"
+  - "Agents"
+  - "Python"
+date: "2026-12-03"
+thumbnailText: "Tools"
+description: "Tạo tool với @tool, test tool độc lập và gắn tool vào agent để LLM quyết định khi nào gọi."
+---
+
+**Tool** là một function mà Agent có thể sử dụng để thực hiện các hành động mà LLM không thể tự làm, chẳng hạn như gọi API, tìm kiếm web, truy vấn database hoặc thực hiện một phép tính.
+
+Ví dụ, tạo một Web Search Tool với Tavily:
+
+```python
+@tool
+def web_search(query: str) -> Dict[str, Any]:
+    """Search the web for information"""
+    return tavily_client.search(query)
+```
+
+Ở đây, `web_search` trở thành một Tool mà Agent có thể sử dụng khi cần.
+
+### 1. LLM không có Tool
+
+![LLM không có Tool: User → LLM → Training Knowledge → Answer](/images/blog/tools-llm-no-tool.svg)
+
+LLM chỉ sử dụng knowledge mà model đã được training. Với những câu hỏi cần thông tin mới, chẳng hạn:
+
+> Who is the current mayor of San Francisco?
+
+LLM không thể tự truy cập Internet nếu không được cung cấp một Tool.
+
+### 2. Agent có Tool
+
+![Agent có Tool: User → Agent → Web Search → Web, kết quả quay lại Agent để trả Answer](/images/blog/tools-agent-with-tool.svg)
+
+Lúc này Agent có thể sử dụng `web_search` khi LLM nhận thấy câu hỏi cần thông tin từ bên ngoài.
+
+Điểm quan trọng là **LLM không trực tiếp thực hiện việc search**. LLM tạo một `tool_call`, LangChain thực thi Tool, sau đó kết quả được đưa trở lại cho LLM để tạo final answer.
+
+### 3. Add Tool vào Agent
+
+Quy trình cơ bản chỉ gồm **2 bước**.
+
+<StepSlider>
+
+<Step>
+
+**Step 1 — Create & Test Tool**
+
+Tạo Tool bằng `@tool`, sau đó kiểm tra Tool độc lập bằng `.invoke()`:
+
+```python
+@tool
+def web_search(query: str) -> Dict[str, Any]:
+    """Search the web for information"""
+    return tavily_client.search(query)
+
+
+result = web_search.invoke({
+    "query": "Who is the current mayor of San Francisco?"
+})
+
+print(result)
+```
+
+</Step>
+
+<Step>
+
+**Step 2 — Add Tool to Agent**
+
+Truyền Tool vào `tools=[...]`. Từ đây, LLM có thể quyết định khi nào cần sử dụng Tool:
+
+```python
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=[web_search]
+)
+
+response = agent.invoke({
+    "messages": [
+        HumanMessage(
+            content="Who is the current mayor of San Francisco?"
+        )
+    ]
+})
+
+print(response["messages"][-1].content)
+```
+
+</Step>
+
+</StepSlider>
+
+### 4. Tool Calling
+
+Khi LLM quyết định sử dụng Tool, nó tạo ra một `tool_call`:
+
+```python
+{
+    "name": "web_search",
+    "args": {
+        "query": "current mayor of San Francisco"
+    }
+}
+```
+
+LangChain sau đó thực thi Tool và đưa kết quả trở lại cho model
