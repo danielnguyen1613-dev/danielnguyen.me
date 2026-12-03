@@ -1,0 +1,6 @@
+{
+  "name": "Production",
+  "icon": "production.svg",
+  "color": "#7c2d12",
+  "description": "Shipping LLM apps — evals, observability, cost, latency, and reliability."
+}

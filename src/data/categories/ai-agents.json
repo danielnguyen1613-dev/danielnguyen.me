@@ -1,0 +1,6 @@
+{
+  "name": "AI Agents",
+  "icon": "ai-agents.svg",
+  "color": "#831843",
+  "description": "Agent design — tool use, planning loops, memory, and guardrails."
+}

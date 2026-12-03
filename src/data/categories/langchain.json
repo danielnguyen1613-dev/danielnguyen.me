@@ -1,0 +1,6 @@
+{
+  "name": "LangChain",
+  "icon": "langchain.svg",
+  "color": "#14532d",
+  "description": "LangChain building blocks — models, prompts, tools, retrievers, and chains."
+}

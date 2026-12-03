@@ -1,0 +1,6 @@
+{
+  "name": "LangGraph",
+  "icon": "langgraph.svg",
+  "color": "#4c1d95",
+  "description": "Stateful agent workflows with LangGraph — graphs, state, and human-in-the-loop."
+}
