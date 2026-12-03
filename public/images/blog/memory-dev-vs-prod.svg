@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" role="img" aria-labelledby="title desc">
+  <title id="title">InMemorySaver in development, persistent checkpointer in production</title>
+  <desc id="desc">Development uses InMemorySaver. Production uses a Persistent Checkpointer backed by a Database or Persistent Storage.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="460" fill="#222222"/>
+  <!-- Development column -->
+  <line x1="300" y1="130" x2="300" y2="185" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <!-- Production column -->
+  <line x1="900" y1="130" x2="900" y2="185" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="900" y1="270" x2="900" y2="325" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="26" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="150" y="50" width="300" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="300" y="90" dominant-baseline="central">Development</text>
+
+    <rect x="150" y="195" width="300" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="300" y="235" dominant-baseline="central">InMemorySaver</text>
+
+    <rect x="750" y="50" width="300" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="900" y="90" dominant-baseline="central">Production</text>
+
+    <rect x="725" y="195" width="350" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="900" y="235" dominant-baseline="central">Persistent Checkpointer</text>
+
+    <rect x="700" y="335" width="400" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="900" y="375" dominant-baseline="central" font-size="22">Database / Persistent Storage</text>
+  </g>
+  <text x="600" y="445" text-anchor="middle" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="20" fill="#d5d5d5">In-memory state is lost on restart; persistent state survives</text>
+</svg>

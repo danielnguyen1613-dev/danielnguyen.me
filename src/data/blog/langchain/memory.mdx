@@ -1,0 +1,103 @@
+---
+title: "Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Memory"
+  - "Agents"
+  - "Python"
+date: "2026-12-05"
+thumbnailText: "Memory"
+description: "Checkpointer và thread_id giúp Agent duy trì conversation context giữa nhiều lần invoke."
+---
+
+LLM không tự động ghi nhớ các message từ những lần `invoke()` trước. Để Agent có thể duy trì context giữa nhiều lần tương tác, chúng ta cần **memory**.
+
+## 1. Agent không có Memory
+
+```python
+from langchain.agents import create_agent
+from langchain.messages import HumanMessage
+
+agent = create_agent("gpt-5-nano")
+
+agent.invoke({
+    "messages": [
+        HumanMessage(
+            content="My favourite colour is green"
+        )
+    ]
+})
+
+agent.invoke({
+    "messages": [
+        HumanMessage(
+            content="What's my favourite colour?"
+        )
+    ]
+})
+```
+
+Ở lần `invoke()` thứ hai, Agent chỉ nhận message mới nên không biết context từ request trước.
+
+```text
+Request 1 → Agent → Response
+                  ↓
+              State lost
+
+Request 2 → Agent
+```
+
+## 2. Thêm Memory với Checkpointer
+
+LangGraph cung cấp **checkpointer** để lưu và khôi phục state của Agent.
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    "gpt-5-nano",
+    checkpointer=InMemorySaver(),
+)
+```
+
+`InMemorySaver` lưu state trong memory của application, phù hợp cho learning, demo và testing.
+
+## 3. `thread_id` xác định Conversation
+
+Khi sử dụng memory, cần truyền `thread_id`:
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "1"
+    }
+}
+```
+
+Sau đó dùng cùng `config` cho các lần `invoke()`:
+
+```python
+agent.invoke(
+    {"messages": [question]},
+    config,
+)
+```
+
+LangGraph sử dụng `thread_id` để biết state nào cần được khôi phục.
+
+![Mỗi thread_id có conversation state riêng: thread_id "1" chứa cuộc trò chuyện về màu xanh lá, thread_id "2" là state trống tách biệt](/images/blog/memory-thread-id.svg)
+
+## 4. InMemorySaver vs Production
+
+`InMemorySaver` lưu state trong RAM của process nên phù hợp cho:
+
+- Learning
+- Demo
+- Testing
+
+Nhưng không phù hợp để làm persistent memory cho production vì state có thể mất khi application restart.
+
+Trong production, nên sử dụng **persistent checkpointer** để state được lưu vào storage/database.
+
+![Development dùng InMemorySaver; Production dùng Persistent Checkpointer với Database / Persistent Storage](/images/blog/memory-dev-vs-prod.svg)
