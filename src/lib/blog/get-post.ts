@@ -1,17 +1,13 @@
 import { readFileSync } from "node:fs";
-// import { cacheLife, cacheTag } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import { compileBlogMdx } from "@/lib/blog/mdx";
 import { blogFilePath, isSafeSegment } from "@/lib/blog/paths";
 import type { BlogPost } from "@/lib/blog/types";
 
-export async function getPost(
+async function loadPost(
   category: string,
   slug: string,
 ): Promise<BlogPost | null> {
-  // "use cache";
-  // cacheTag(`blog:${category}:${slug}`);
-  // cacheLife("max");
-
   if (!isSafeSegment(category) || !isSafeSegment(slug)) {
     return null;
   }
@@ -39,4 +35,28 @@ export async function getPost(
     slug,
     content,
   };
+}
+
+async function getCachedPost(
+  category: string,
+  slug: string,
+): Promise<BlogPost | null> {
+  "use cache";
+  cacheTag(`blog:${category}:${slug}`);
+  cacheLife("max");
+
+  return loadPost(category, slug);
+}
+
+/**
+ * Cached in production (required to prerender with Cache Components).
+ * Uncached in development so `.mdx` edits show up without restarting.
+ */
+export function getPost(
+  category: string,
+  slug: string,
+): Promise<BlogPost | null> {
+  return process.env.NODE_ENV === "production"
+    ? getCachedPost(category, slug)
+    : loadPost(category, slug);
 }
