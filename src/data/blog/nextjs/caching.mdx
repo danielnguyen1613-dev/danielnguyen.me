@@ -27,3 +27,40 @@ Next.js caching is easier when you name the layer you are talking about.
 For a file-based MDX blog, the “cache” is often your git commit. Rebuild on
 publish and keep the runtime path boring.
 </Note>
+
+## Walkthrough: following a cached request
+
+<StepSlider>
+  <Step>
+    ### Request arrives
+
+    The route is matched and Next.js checks the **Full Route Cache** first.
+
+    ![Next.js logo](/images/blog/nextjs.svg)
+  </Step>
+
+  <Step>
+    ### Data is resolved
+
+    On a cache miss, `"use cache"` marks the function whose result is stored.
+
+    ```tsx
+    export async function getPost(slug: string) {
+      "use cache";
+      cacheLife("max");
+      return readPost(slug);
+    }
+    ```
+  </Step>
+
+  <Step>
+    ### Response is stored
+
+    <Tip title="Rule of thumb">
+    Name the layer you are debugging before changing any cache settings.
+    </Tip>
+
+    - Cached output is reused on later requests
+    - Rebuilding on publish refreshes it
+  </Step>
+</StepSlider>

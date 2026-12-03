@@ -42,3 +42,60 @@ for (let step = 0; step < maxSteps; step++) {
 Unscoped write tools turn demos into incidents. Start read-only, then unlock
 mutations behind review.
 </Warning>
+
+## Example: a read-only support agent
+
+Walk through one run of an agent that answers "Where is my order?" using only
+read-only tools.
+
+<StepSlider>
+  <Step>
+    ### 1. Observe
+
+    The agent receives the goal and the tools it is allowed to call.
+
+    ```ts
+    const goal = "Where is order #4821?";
+    const tools = [getOrder, getShipment]; // read-only
+    ```
+
+    <Note>
+    Keep the tool list short. Every extra tool is another way to go wrong.
+    </Note>
+  </Step>
+
+  <Step>
+    ### 2. Decide and act
+
+    The model picks `getOrder` and the loop runs it.
+
+    ```ts
+    const decision = await plan({ goal, history, tools });
+    // { type: "tool", tool: "getOrder", args: { id: 4821 } }
+    const result = await runTool(decision.tool, decision.args);
+    ```
+
+    - Arguments are validated against the tool's schema
+    - The call is logged before it runs
+  </Step>
+
+  <Step>
+    ### 3. Observe again
+
+    The result goes into `history`, and the agent decides it needs shipping
+    details, so it calls `getShipment` next.
+
+    ![AI agent](/images/blog/ai.svg)
+  </Step>
+
+  <Step>
+    ### 4. Answer with citations
+
+    Once it has enough context, the agent returns a final answer.
+
+    <Warning>
+    A step limit still applies. If `maxSteps` is hit, hand off to a human
+    instead of guessing.
+    </Warning>
+  </Step>
+</StepSlider>

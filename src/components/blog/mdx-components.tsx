@@ -1,5 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import type { MDXComponents } from "mdx/types";
+import { Step } from "@/components/blog/step";
+import { StepSlider } from "@/components/blog/step-slider";
 import { cn } from "@/lib/utils";
 
 type CalloutProps = {
@@ -234,4 +236,6 @@ export const mdxComponents: MDXComponents = {
   Tip,
   Warning,
   Callout,
+  StepSlider,
+  Step,
 };
