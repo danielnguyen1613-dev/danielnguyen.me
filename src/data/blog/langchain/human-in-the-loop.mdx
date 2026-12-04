@@ -1,0 +1,166 @@
+---
+title: "Human-in-the-Loop (HITL)"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Human-in-the-Loop"
+  - "Agents"
+  - "Python"
+date: "2026-12-14"
+thumbnailText: "Human-in-the-Loop"
+description: "Kiểm soát việc thực thi tools bằng HumanInTheLoopMiddleware: approve, reject và edit trước khi chạy."
+---
+
+## 1. Human-in-the-Loop là gì?
+
+**Human-in-the-Loop (HITL)** là cơ chế kết hợp AI Agent với sự giám sát và quyết định của con người trước khi thực hiện những hành động quan trọng.
+
+Thay vì để AI tự động thực thi mọi tool, HITL cho phép tạm dừng quá trình xử lý để con người kiểm tra và đưa ra quyết định.
+
+Ví dụ:
+- Đọc email: AI tự động thực hiện.
+- Gửi email: Yêu cầu người dùng phê duyệt.
+- Thanh toán: Chờ xác nhận trước khi giao dịch.
+- Xóa dữ liệu: Yêu cầu approval trước khi thực thi.
+
+## 2. Cấu hình HumanInTheLoopMiddleware
+
+LangChain cung cấp `HumanInTheLoopMiddleware` để kiểm soát việc thực thi tools.
+
+```python
+from langchain.agents.middleware import HumanInTheLoopMiddleware
+
+middleware = [
+    HumanInTheLoopMiddleware(
+        interrupt_on={
+            "read_email": False,
+            "send_email": True,
+        },
+        description_prefix="Tool execution requires approval",
+    )
+]
+```
+
+Ý nghĩa:
+- `False`: Tool được thực thi tự động, không cần approval.
+- `True`: Tạm dừng Agent và chờ con người phê duyệt.
+
+## 3. Ba hành động của Human-in-the-Loop
+
+Khi một tool cần approval, Agent sẽ tạo interrupt và chờ quyết định.
+
+Có ba hành động chính:
+
+**Approve – Phê duyệt**
+
+```python
+Command(
+    resume={
+        "decisions": [
+            {"type": "approve"}
+        ]
+    }
+)
+```
+
+Cho phép thực thi tool với arguments ban đầu.
+
+**Reject – Từ chối**
+
+```python
+Command(
+    resume={
+        "decisions": [
+            {
+                "type": "reject",
+                "message": "Action not approved."
+            }
+        ]
+    }
+)
+```
+
+Hủy thực thi tool và gửi lý do từ chối trở lại Agent.
+
+**Edit – Chỉnh sửa**
+
+```python
+Command(
+    resume={
+        "decisions": [
+            {
+                "type": "edit",
+                "edited_action": {
+                    "name": "send_email",
+                    "args": {
+                        "body": "Updated email content"
+                    },
+                },
+            }
+        ]
+    }
+)
+```
+
+Cho phép chỉnh sửa tên tool hoặc arguments trước khi thực thi.
+
+## 4. Interrupt và Resume
+
+Quy trình HITL hoạt động theo các bước:
+
+![Quy trình Human-in-the-Loop: User gửi yêu cầu → Agent quyết định gọi tool → Middleware kiểm tra → Interrupt tạm dừng → Con người chọn Approve/Reject/Edit → Agent tiếp tục](/images/blog/hitl-flow.svg)
+
+Lấy thông tin interrupt:
+
+```python
+response = agent.invoke(
+    initial_input,
+    config=config
+)
+
+interrupt = response["__interrupt__"]
+```
+
+Tiếp tục Agent sau khi có quyết định:
+
+```python
+response = agent.invoke(
+    Command(
+        resume={
+            "decisions": [
+                {"type": "approve"}
+            ]
+        }
+    ),
+    config=config
+)
+```
+
+## 5. Checkpointer và Thread ID
+
+HITL cần lưu trạng thái Agent trong lúc chờ con người đưa ra quyết định.
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=[read_email, send_email],
+    checkpointer=InMemorySaver(),
+    middleware=middleware,
+)
+```
+
+Mỗi workflow cần một `thread_id` để xác định trạng thái tương ứng.
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "email-001"
+    }
+}
+```
+
+Khi resume, phải sử dụng lại cùng `thread_id` để tiếp tục đúng workflow đang bị interrupt.
+
+`InMemorySaver` phù hợp cho learning, demo và testing. Production nên sử dụng persistent checkpointer như PostgreSQL để lưu trạng thái lâu dài.
