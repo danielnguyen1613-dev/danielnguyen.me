@@ -1,0 +1,137 @@
+---
+title: "Managing Messages"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Messages"
+  - "Agents"
+  - "Python"
+date: "2026-12-13"
+thumbnailText: "Managing Messages"
+description: "Kiểm soát kích thước context bằng SummarizationMiddleware và Trim/Delete Messages với RemoveMessage."
+---
+
+## 1. Managing Messages là gì?
+
+Trong quá trình Agent tương tác với user, lịch sử hội thoại (`messages`) liên tục tăng lên. Nếu không quản lý tốt, điều này có thể dẫn đến:
+
+- Tốn nhiều token và chi phí API.
+- Tăng thời gian xử lý.
+- Vượt giới hạn context window của LLM.
+- Lưu trữ nhiều dữ liệu trung gian không cần thiết.
+
+**Managing Messages** là kỹ thuật quản lý lịch sử hội thoại nhằm kiểm soát kích thước context, tối ưu token và duy trì những thông tin quan trọng cho Agent.
+
+LangChain hỗ trợ nhiều cách quản lý message, trong đó có hai kỹ thuật phổ biến:
+
+- Summarization: Tóm tắt lịch sử hội thoại.
+- Trim/Delete Messages: Cắt hoặc xóa những message không cần thiết.
+
+## 2. Summarization Middleware
+
+`SummarizationMiddleware` tự động tóm tắt lịch sử hội thoại khi đạt đến một ngưỡng nhất định.
+
+Ví dụ:
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    model="gpt-5-nano",
+    checkpointer=InMemorySaver(),
+    middleware=[
+        SummarizationMiddleware(
+            model="gpt-4o-mini",
+            trigger=("tokens", 100),
+            keep=("messages", 1)
+        )
+    ],
+)
+```
+
+**Các tham số quan trọng:**
+
+| Parameter | Ý nghĩa |
+|---|---|
+| `model` | Model dùng để tạo bản tóm tắt |
+| `trigger` | Điều kiện kích hoạt summarization |
+| `keep` | Số message gần nhất cần giữ lại |
+
+Trong ví dụ:
+- `trigger=("tokens", 100)`: Kích hoạt khi context đạt ngưỡng 100 token.
+- `keep=("messages", 1)`: Giữ lại 1 message gần nhất.
+
+**Cách hoạt động:**
+
+1. Agent nhận và lưu các message.
+2. Middleware kiểm tra ngưỡng token.
+3. Khi đạt ngưỡng, model summarization tạo bản tóm tắt.
+4. Lịch sử cũ được rút gọn, giữ lại thông tin quan trọng.
+5. Agent tiếp tục xử lý dựa trên context đã được tối ưu.
+
+Summarization phù hợp với các Agent cần duy trì ngữ cảnh trong những cuộc hội thoại dài.
+
+## 3. Trim / Delete Messages
+
+Không phải tất cả message đều cần thiết trong lịch sử hội thoại. Ví dụ, một số `ToolMessage` chỉ chứa dữ liệu debug hoặc kết quả trung gian.
+
+LangChain cho phép xóa message khỏi state bằng `RemoveMessage`.
+
+Ví dụ:
+
+```python
+from typing import Any
+
+from langchain.agents import AgentState, create_agent
+from langchain.agents.middleware import before_agent
+from langchain.messages import RemoveMessage, ToolMessage
+from langgraph.runtime import Runtime
+
+@before_agent
+def trim_messages(
+    state: AgentState,
+    runtime: Runtime
+) -> dict[str, Any] | None:
+
+    messages = state["messages"]
+
+    tool_messages = [
+        m for m in messages
+        if isinstance(m, ToolMessage)
+    ]
+
+    return {
+        "messages": [
+            RemoveMessage(id=m.id)
+            for m in tool_messages
+        ]
+    }
+
+agent = create_agent(
+    model="gpt-5-nano",
+    middleware=[trim_messages],
+)
+```
+
+**Giải thích:**
+
+- `@before_agent`: Middleware chạy trước khi Agent xử lý request.
+- `state["messages"]`: Lấy danh sách message hiện tại.
+- `ToolMessage`: Xác định các message trả về từ Tool.
+- `RemoveMessage`: Đánh dấu message cần xóa khỏi state dựa trên ID.
+
+Lưu ý: Không nên xóa toàn bộ ToolMessage một cách máy móc. Một số kết quả từ Tool rất quan trọng đối với các bước suy luận tiếp theo. Cần đảm bảo lịch sử hội thoại vẫn nhất quán, đặc biệt với các tool call và tool response tương ứng.
+
+## 4. Summarization vs Trim Messages
+
+| Tiêu chí | Summarization | Trim Messages |
+|---|---|---|
+| Mục đích | Rút gọn lịch sử | Xóa message |
+| Cách thực hiện | Sử dụng LLM | Sử dụng RemoveMessage |
+| Giữ thông tin cũ | Có, dưới dạng summary | Không giữ nội dung bị xóa |
+| Tiết kiệm token | Có | Có |
+| Use case | Hội thoại dài | Loại bỏ dữ liệu không cần thiết |
+
+Có thể kết hợp cả hai kỹ thuật để quản lý context hiệu quả hơn.
