@@ -63,7 +63,16 @@ export function BlogCard({ post, className }: BlogCardProps) {
             />
           ) : null}
 
-          <div className="absolute inset-x-0 bottom-0 z-10 space-y-1.5 p-4">
+          <div className="absolute inset-x-0 bottom-0 z-10 space-y-2 p-4">
+            {post.thumbnailText ? (
+              <span
+                aria-hidden
+                className="flex w-fit items-center gap-1.5 text-[8px] font-semibold tracking-[0.2em] text-white/70 uppercase"
+              >
+                <span className="size-1 shrink-0 rounded-full bg-primary" />
+                {post.thumbnailText}
+              </span>
+            ) : null}
             <p className="line-clamp-3 font-heading text-base leading-snug font-bold text-white">
               {post.title}
             </p>
