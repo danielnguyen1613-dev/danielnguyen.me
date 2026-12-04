@@ -39,7 +39,7 @@ Ví dụ, một Travel Assistant có thể dùng Flight Agent để tìm chuyế
 
 <Step>
 
-**Step 1 — Tạo Tools**
+**Tạo Tools**
 
 Mỗi Subagent sẽ có những Tools phục vụ nhiệm vụ riêng.
 
@@ -62,7 +62,7 @@ def square(x: float) -> float:
 
 <Step>
 
-**Step 2 — Tạo Subagents**
+**Tạo Subagents**
 
 Sử dụng `create_agent()` để tạo các Agent chuyên biệt.
 
@@ -86,7 +86,7 @@ Mỗi Subagent có model và bộ Tools riêng, giúp tập trung vào một nhi
 
 <Step>
 
-**Step 3 — Tạo Tools để gọi Subagents**
+**Tạo Tools để gọi Subagents**
 
 Để Main Agent có thể sử dụng Subagents, chúng ta đóng gói mỗi Subagent thành một Tool.
 
@@ -135,7 +135,7 @@ Như vậy, Main Agent có thể gọi Subagent thông qua các Tools này.
 
 <Step>
 
-**Step 4 — Tạo Main Agent**
+**Tạo Main Agent**
 
 ```python
 main_agent = create_agent(
@@ -157,7 +157,7 @@ Main Agent đóng vai trò Orchestrator, quyết định Subagent nào cần đ�
 
 <Step>
 
-**Step 5 — Chạy thử**
+**Chạy thử**
 
 ```python
 question = "What is the square root of 456?"
