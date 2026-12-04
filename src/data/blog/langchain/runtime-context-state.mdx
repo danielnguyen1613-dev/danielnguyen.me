@@ -1,0 +1,354 @@
+---
+title: "Runtime Context & State"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Runtime Context"
+  - "State"
+  - "Agents"
+  - "Python"
+date: "2026-12-10"
+thumbnailText: "Context & State"
+description: "Runtime Context truyền dữ liệu từ application vào Agent, State lưu và cập nhật dữ liệu trong quá trình thực thi."
+---
+
+Trong LangChain, **Runtime Context** và **State** là hai cơ chế quan trọng giúp Agent truy cập và quản lý dữ liệu trong quá trình thực thi.
+
+Mặc dù cả hai đều có thể chứa thông tin về người dùng hoặc ứng dụng, chúng có mục đích khác nhau:
+
+- **Runtime Context:** Cung cấp dữ liệu từ application vào Agent.
+- **State:** Lưu trữ và cập nhật dữ liệu trong quá trình Agent hoạt động.
+
+## 1. Runtime Context
+
+Runtime Context cho phép application truyền dữ liệu vào Agent thông qua tham số `context`.
+
+Làm theo 5 bước dưới đây để dùng Runtime Context với Agent.
+
+<StepSlider>
+
+<Step>
+
+**Import dependencies & Define Context Schema**
+
+Đầu tiên, import các thư viện cần thiết:
+
+```python
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from dataclasses import dataclass
+from pprint import pprint
+from langchain.agents import create_agent
+from langchain.messages import HumanMessage
+from langchain.tools import tool, ToolRuntime
+```
+
+Sau đó, sử dụng `dataclass` để định nghĩa cấu trúc dữ liệu Context:
+
+```python
+@dataclass
+class ColourContext:
+    favourite_colour: str = "blue"
+    least_favourite_colour: str = "yellow"
+```
+
+Ở đây, `ColourContext` chứa thông tin sở thích màu sắc của người dùng:
+
+- `favourite_colour`: Màu yêu thích.
+- `least_favourite_colour`: Màu không yêu thích.
+
+</Step>
+
+<Step>
+
+**Create Tools to Access Context**
+
+Tiếp theo, tạo các Tools để Agent có thể truy cập dữ liệu Context:
+
+```python
+@tool
+def get_favourite_colour(
+    runtime: ToolRuntime[ColourContext]
+) -> str:
+    """Get the favourite colour of the user."""
+    return runtime.context.favourite_colour
+
+@tool
+def get_least_favourite_colour(
+    runtime: ToolRuntime[ColourContext]
+) -> str:
+    """Get the least favourite colour of the user."""
+    return runtime.context.least_favourite_colour
+```
+
+Giải thích:
+
+- `@tool`: Đánh dấu function là Tool để Agent sử dụng.
+- `ToolRuntime[ColourContext]`: Khai báo kiểu Context mà Tool sử dụng.
+- `runtime.context`: Truy cập dữ liệu Context.
+- `runtime.context.favourite_colour`: Lấy màu yêu thích của người dùng.
+
+Lưu ý: Việc định nghĩa Tool chưa có nghĩa Agent đã sử dụng được Tool. Chúng ta cần đăng ký Tool trong bước tiếp theo.
+
+</Step>
+
+<Step>
+
+**Create Agent**
+
+Sử dụng `create_agent()` để khởi tạo Agent và đăng ký các Tools:
+
+```python
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=[
+        get_favourite_colour,
+        get_least_favourite_colour
+    ],
+    context_schema=ColourContext
+)
+```
+
+Có ba thành phần quan trọng:
+
+| Parameter | Mục đích |
+|---|---|
+| `model` | LLM mà Agent sử dụng |
+| `tools` | Danh sách Tools Agent được phép gọi |
+| `context_schema` | Khai báo cấu trúc Context |
+
+Đến bước này, Agent đã biết những Tools nào có thể sử dụng và cấu trúc Context mà chúng sẽ nhận.
+
+</Step>
+
+<Step>
+
+**Invoke Agent with Context**
+
+Truyền dữ liệu Context từ application khi gọi Agent:
+
+```python
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="What is my favourite colour?"
+            )
+        ]
+    },
+    context=ColourContext()
+)
+
+pprint(response)
+```
+
+Vì không truyền giá trị cụ thể nên Context sử dụng giá trị mặc định:
+
+```text
+ColourContext(
+    favourite_colour="blue",
+    least_favourite_colour="yellow"
+)
+```
+
+</Step>
+
+<Step>
+
+**Pass Dynamic Context**
+
+Một điểm quan trọng của Runtime Context là có thể truyền dữ liệu khác nhau cho từng request mà không cần tạo Agent mới.
+
+Ví dụ:
+
+```python
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="What is my favourite colour?"
+            )
+        ]
+    },
+    context=ColourContext(
+        favourite_colour="green",
+        least_favourite_colour="red"
+    )
+)
+
+pprint(response)
+```
+
+Kết quả mong đợi:
+
+```text
+Your favourite colour is green.
+```
+
+Agent sẽ quyết định gọi `get_favourite_colour`, Tool đọc dữ liệu từ Context và trả kết quả về cho Agent.
+
+</Step>
+
+</StepSlider>
+
+Context phù hợp để truyền user preferences, user ID, authentication information hoặc business configuration.
+
+## 2. State trong LangChain Agents
+
+State là nơi lưu trữ dữ liệu trong quá trình Agent thực thi. Ngoài các trường mặc định như `messages`, chúng ta có thể mở rộng State bằng cách kế thừa `AgentState`.
+
+Làm theo 6 bước dưới đây để đọc và cập nhật dữ liệu trong State.
+
+<StepSlider>
+
+<Step>
+
+**Define Custom State**
+
+Kế thừa `AgentState` để bổ sung dữ liệu riêng:
+
+```python
+from langchain.agents import AgentState
+
+class CustomState(AgentState):
+    favourite_colour: str
+```
+
+Ở đây, `favourite_colour` dùng để lưu màu sắc yêu thích của người dùng.
+
+</Step>
+
+<Step>
+
+**Create Tool to Update State**
+
+Sử dụng `Command(update=...)` để cập nhật State:
+
+```python
+from langchain.tools import tool, ToolRuntime
+from langgraph.types import Command
+
+@tool
+def update_favourite_colour(
+    favourite_colour: str,
+    runtime: ToolRuntime
+) -> Command:
+    """Update user's favourite colour."""
+    return Command(update={
+        "favourite_colour": favourite_colour
+    })
+```
+
+Khi người dùng nói màu yêu thích, Agent có thể gọi Tool để lưu thông tin vào State.
+
+</Step>
+
+<Step>
+
+**Create Tool to Read State**
+
+Sử dụng `runtime.state` để đọc dữ liệu đã lưu:
+
+```python
+@tool
+def read_favourite_colour(runtime: ToolRuntime) -> str:
+    """Read user's favourite colour."""
+    return runtime.state.get(
+        "favourite_colour",
+        "No favourite colour found"
+    )
+```
+
+</Step>
+
+<Step>
+
+**Create Agent**
+
+Đăng ký Tools, Custom State và Checkpointer:
+
+```python
+from langchain.agents import create_agent
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=[
+        update_favourite_colour,
+        read_favourite_colour
+    ],
+    checkpointer=InMemorySaver(),
+    state_schema=CustomState
+)
+```
+
+</Step>
+
+<Step>
+
+**Update State**
+
+Người dùng cung cấp thông tin:
+
+```python
+from langchain.messages import HumanMessage
+
+agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="My favourite colour is green"
+            )
+        ]
+    },
+    {"configurable": {"thread_id": "1"}}
+)
+```
+
+Agent có thể gọi `update_favourite_colour` để lưu `green` vào State.
+
+</Step>
+
+<Step>
+
+**Read State**
+
+Người dùng hỏi lại:
+
+```python
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="What's my favourite colour?"
+            )
+        ]
+    },
+    {"configurable": {"thread_id": "1"}}
+)
+```
+
+Agent có thể gọi `read_favourite_colour` và trả lời:
+
+```text
+Your favourite colour is green.
+```
+
+Vì cả hai request sử dụng cùng `thread_id = "1"`, Agent có thể truy cập State đã lưu.
+
+</Step>
+
+</StepSlider>
+
+## 3. Context vs State
+
+| Tiêu chí | Runtime Context | State |
+|---|---|---|
+| Mục đích | Cung cấp dữ liệu cho Agent | Quản lý trạng thái Agent |
+| Nguồn dữ liệu | Application | Application hoặc Agent |
+| Truy cập | `runtime.context` | `runtime.state` |
+| Cập nhật | Application truyền Context | `Command(update=...)` |
+| Persistence | Không tự lưu qua thread | Có thể lưu bằng Checkpointer |
+| Ví dụ | User ID, preferences, config | Messages, user preferences, workflow status |
