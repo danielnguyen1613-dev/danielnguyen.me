@@ -1,0 +1,168 @@
+---
+title: "Model Context Protocol (MCP)"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "MCP"
+  - "Agents"
+  - "Python"
+date: "2026-12-09"
+thumbnailText: "MCP"
+description: "Kết nối MCP Server với LangChain Agent bằng langchain-mcp-adapters: tools, transports và memory."
+---
+
+## 1. MCP là gì?
+
+**Model Context Protocol (MCP)** là một giao thức mở, giúp AI application kết nối với các hệ thống và công cụ bên ngoài theo **một cách thống nhất**.
+
+Không có MCP, mỗi AI application phải tự tích hợp riêng từng API hoặc function. Với MCP, Agent chỉ cần kết nối đến một **MCP Server** là có thể sử dụng những gì server đó cung cấp.
+
+### MCP Server cung cấp gì?
+
+| Thành phần | Mô tả |
+|---|---|
+| **Tools** | Function mà Agent có thể gọi để thực hiện hành động |
+| **Resources** | Dữ liệu mà application có thể đọc từ server |
+| **Prompts** | Prompt template do server định nghĩa sẵn |
+
+### Ai làm gì?
+
+MCP hoạt động theo mô hình Client – Server, gồm ba vai trò:
+
+- **MCP Server:** cung cấp tools, resources và prompts.
+- **MCP Client:** kết nối với server và trao đổi dữ liệu theo giao thức MCP.
+- **AI Agent:** dùng các tools mà client lấy về để xử lý yêu cầu của người dùng.
+
+### Ví dụ
+
+Một Travel Agent có thể kết nối với **Kiwi.com MCP Server** để tìm chuyến bay, mà không cần tự xây dựng API tích hợp với Kiwi.com.
+
+## 2. Các phương thức kết nối MCP
+
+MCP hỗ trợ nhiều transport để giao tiếp giữa Client và Server. Hai phương thức thường gặp:
+
+**stdio**
+
+Sử dụng standard input/output để giao tiếp với MCP Server chạy dưới dạng process local.
+
+```python
+{
+    "local_server": {
+        "transport": "stdio",
+        "command": "python",
+        "args": ["mcp_server.py"]
+    }
+}
+```
+
+**Streamable HTTP**
+
+Sử dụng HTTP để kết nối đến MCP Server từ xa.
+
+```python
+{
+    "travel_server": {
+        "transport": "streamable_http",
+        "url": "https://mcp.kiwi.com"
+    }
+}
+```
+
+Điểm khác biệt:
+
+| Transport | Đặc điểm |
+|---|---|
+| `stdio` | Giao tiếp với process local |
+| `streamable_http` | Giao tiếp qua HTTP với MCP Server |
+
+## 3. Tích hợp MCP với LangChain Agent
+
+Luồng đầy đủ để dùng MCP trong LangChain gồm 2 bước: kết nối MCP Server, rồi tạo Agent và gửi yêu cầu.
+
+<StepSlider>
+
+<Step>
+
+**Kết nối MCP Server**
+
+LangChain cung cấp thư viện `langchain-mcp-adapters` để kết nối MCP Server và chuyển đổi MCP tools thành tools mà LangChain Agent có thể sử dụng.
+
+Cài đặt:
+
+```bash
+pip install langchain-mcp-adapters
+```
+
+Sử dụng `MultiServerMCPClient` để kết nối đến MCP Server:
+
+```python
+from langchain_mcp_adapters.client import MultiServerMCPClient
+
+client = MultiServerMCPClient({
+    "travel_server": {
+        "transport": "streamable_http",
+        "url": "https://mcp.kiwi.com"
+    }
+})
+
+tools = await client.get_tools()
+```
+
+`MultiServerMCPClient` hỗ trợ kết nối đến nhiều MCP Server. Mỗi server được định danh bằng một key riêng.
+
+Các phương thức chính:
+
+| Method | Chức năng |
+|---|---|
+| `get_tools()` | Lấy danh sách tools |
+| `get_resources()` | Lấy resources |
+| `get_prompt()` | Lấy prompt theo tên |
+
+</Step>
+
+<Step>
+
+**Tạo Agent và gửi yêu cầu**
+
+Sau khi lấy tools từ MCP Server, truyền trực tiếp vào `create_agent()`:
+
+```python
+from langchain.agents import create_agent
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=tools,
+    checkpointer=InMemorySaver(),
+    system_prompt="You are a travel agent."
+)
+```
+
+Sau đó tạo `config` với `thread_id` và gọi `agent.ainvoke()` để gửi yêu cầu:
+
+```python
+from langchain.messages import HumanMessage
+
+config = {
+    "configurable": {
+        "thread_id": "1"
+    }
+}
+
+response = await agent.ainvoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="Find a direct flight from San Francisco to Tokyo on March 31st"
+            )
+        ]
+    },
+    config
+)
+```
+
+Agent sẽ phân tích yêu cầu, lựa chọn tools phù hợp và gọi MCP Server để thực hiện tác vụ.
+
+</Step>
+
+</StepSlider>
