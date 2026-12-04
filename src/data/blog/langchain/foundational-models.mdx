@@ -268,7 +268,156 @@ response = agent.invoke(
 
 Agent nhận toàn bộ message history này làm context để tạo response tiếp theo. Đây là nền tảng để xây dựng conversational AI thay vì chỉ gọi model bằng những request độc lập.
 
-## 3. Streaming Response
+### Các loại Input
+
+<StepSlider>
+
+<Step>
+
+## Text Input
+
+Text là dạng input cơ bản nhất. Trong LangChain, chúng ta sử dụng `HumanMessage` để truyền nội dung văn bản vào Agent.
+
+```python
+from langchain.agents import create_agent
+from langchain.messages import HumanMessage
+
+agent = create_agent(
+    model="gpt-5-nano",
+    system_prompt="You are a science fiction writer."
+)
+
+question = HumanMessage(content=[
+    {"type": "text", "text": "What is the capital of The Moon?"}
+])
+
+response = agent.invoke({
+    "messages": [question]
+})
+
+print(response["messages"][-1].content)
+```
+
+Ở đây:
+
+- `create_agent()`: Khởi tạo Agent với model và system prompt.
+- `HumanMessage`: Đại diện cho message từ người dùng.
+- `content`: Chứa danh sách các content block.
+- `agent.invoke()`: Gửi message đến Agent và nhận kết quả.
+
+</Step>
+
+<Step>
+
+## Image Input
+
+LangChain hỗ trợ truyền hình ảnh vào message để model có thể phân tích nội dung trực quan.
+
+Ví dụ đọc một file ảnh và chuyển thành Base64:
+
+```python
+import base64
+from pathlib import Path
+from langchain.messages import HumanMessage
+
+image_path = Path("images.jpeg")
+
+img_bytes = image_path.read_bytes()
+img_b64 = base64.b64encode(img_bytes).decode("utf-8")
+
+question = HumanMessage(content=[
+    {"type": "text", "text": "Tell me about this image"},
+    {
+        "type": "image",
+        "base64": img_b64,
+        "mime_type": "image/jpeg"
+    }
+])
+
+response = agent.invoke({
+    "messages": [question]
+})
+```
+
+Quy trình xử lý:
+
+- Đọc dữ liệu hình ảnh dưới dạng binary.
+- Encode hình ảnh thành Base64.
+- Tạo `HumanMessage` chứa cả text và image.
+- Gửi message đến model hỗ trợ vision để phân tích.
+
+Điểm quan trọng là text và image có thể cùng tồn tại trong một message, giúp model hiểu được câu hỏi và hình ảnh liên quan.
+
+</Step>
+
+<Step>
+
+## Audio Input
+
+Audio Input cho phép Agent tiếp nhận dữ liệu âm thanh, chẳng hạn bản ghi âm hoặc giọng nói từ microphone.
+
+Ví dụ ghi âm trực tiếp bằng sounddevice:
+
+```python
+import sounddevice as sd
+import io
+import base64
+from scipy.io.wavfile import write
+
+duration = 5
+sample_rate = 44100
+
+audio = sd.rec(
+    int(duration * sample_rate),
+    samplerate=sample_rate,
+    channels=1
+)
+
+sd.wait()
+
+buf = io.BytesIO()
+write(buf, sample_rate, audio)
+
+wav_bytes = buf.getvalue()
+aud_b64 = base64.b64encode(wav_bytes).decode("utf-8")
+```
+
+Sau khi có dữ liệu audio, truyền vào Agent:
+
+```python
+agent = create_agent(
+    model="gpt-audio"
+)
+
+question = HumanMessage(content=[
+    {"type": "text", "text": "Tell me about this audio file"},
+    {
+        "type": "audio",
+        "base64": aud_b64,
+        "mime_type": "audio/wav"
+    }
+])
+
+response = agent.invoke({
+    "messages": [question]
+})
+
+print(response["messages"][-1].content)
+```
+
+Các thành phần chính:
+
+- `sounddevice`: Ghi âm từ microphone.
+- `scipy.io.wavfile`: Encode dữ liệu thành định dạng WAV.
+- `BytesIO`: Lưu audio trong bộ nhớ mà không cần tạo file vật lý.
+- `base64`: Chuyển dữ liệu audio thành chuỗi Base64.
+- `gpt-audio`: Model hỗ trợ xử lý audio.
+
+</Step>
+
+</StepSlider>
+
+## 5. Streaming Response
 
 Khi sử dụng `invoke()`, application thường phải chờ model tạo xong toàn bộ response. Với chatbot, điều này có thể khiến UI có cảm giác chậm. LangChain hỗ trợ streaming để nhận response từng phần khi model đang generate:
 
