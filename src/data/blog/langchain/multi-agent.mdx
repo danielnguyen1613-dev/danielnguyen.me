@@ -1,0 +1,198 @@
+---
+title: "Multi Agent"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Multi-Agent"
+  - "Agents"
+  - "Python"
+date: "2026-12-11"
+thumbnailText: "Multi-Agent"
+description: "Main Agent điều phối các Subagent chuyên biệt được đóng gói thành tools với create_agent()."
+---
+
+## 1. Multi-Agent là gì?
+
+**Multi-Agent** là kiến trúc dùng nhiều AI Agent phối hợp để giải quyết một nhiệm vụ. Thay vì một Agent làm tất cả, công việc được chia cho các Agent chuyên biệt.
+
+### Hai vai trò chính
+
+| Vai trò | Nhiệm vụ |
+|---|---|
+| **Main Agent (Orchestrator)** | Nhận yêu cầu, phân tích và điều phối công việc |
+| **Subagents** | Agent con xử lý từng nhiệm vụ cụ thể |
+
+Ví dụ, một Travel Assistant có thể dùng Flight Agent để tìm chuyến bay, Hotel Agent để tìm khách sạn và Destination Agent để tư vấn địa điểm.
+
+### Cách hoạt động
+
+1. User gửi yêu cầu đến Main Agent.
+2. Main Agent phân tích yêu cầu và chọn Subagent phù hợp.
+3. Subagent thực hiện nhiệm vụ bằng Tools của nó, rồi trả kết quả về.
+4. Main Agent tổng hợp kết quả và phản hồi User.
+
+**Điểm quan trọng:** Main Agent không cần tự làm mọi việc. Nó có thể giao nhiệm vụ cho Subagent thông qua Tools.
+
+## 2. Triển khai Multi-Agent với LangChain
+
+<StepSlider>
+
+<Step>
+
+**Step 1 — Tạo Tools**
+
+Mỗi Subagent sẽ có những Tools phục vụ nhiệm vụ riêng.
+
+```python
+from langchain.tools import tool
+
+@tool
+def square_root(x: float) -> float:
+    """Calculate the square root of a number"""
+    return x ** 0.5
+
+
+@tool
+def square(x: float) -> float:
+    """Calculate the square of a number"""
+    return x ** 2
+```
+
+</Step>
+
+<Step>
+
+**Step 2 — Tạo Subagents**
+
+Sử dụng `create_agent()` để tạo các Agent chuyên biệt.
+
+```python
+from langchain.agents import create_agent
+
+subagent_1 = create_agent(
+    model="gpt-5-nano",
+    tools=[square_root]
+)
+
+subagent_2 = create_agent(
+    model="gpt-5-nano",
+    tools=[square]
+)
+```
+
+Mỗi Subagent có model và bộ Tools riêng, giúp tập trung vào một nhiệm vụ cụ thể.
+
+</Step>
+
+<Step>
+
+**Step 3 — Tạo Tools để gọi Subagents**
+
+Để Main Agent có thể sử dụng Subagents, chúng ta đóng gói mỗi Subagent thành một Tool.
+
+```python
+from langchain.messages import HumanMessage
+
+@tool
+def call_subagent_1(x: float) -> str:
+    """Call subagent 1 to calculate square root"""
+
+    response = subagent_1.invoke({
+        "messages": [
+            HumanMessage(
+                content=f"Calculate the square root of {x}"
+            )
+        ]
+    })
+
+    return response["messages"][-1].content
+
+
+@tool
+def call_subagent_2(x: float) -> str:
+    """Call subagent 2 to calculate square"""
+
+    response = subagent_2.invoke({
+        "messages": [
+            HumanMessage(
+                content=f"Calculate the square of {x}"
+            )
+        ]
+    })
+
+    return response["messages"][-1].content
+```
+
+Ở đây:
+
+- `subagent.invoke()` thực thi Agent con.
+- `HumanMessage` truyền yêu cầu đến Agent con.
+- `response["messages"][-1].content` lấy kết quả cuối cùng.
+
+Như vậy, Main Agent có thể gọi Subagent thông qua các Tools này.
+
+</Step>
+
+<Step>
+
+**Step 4 — Tạo Main Agent**
+
+```python
+main_agent = create_agent(
+    model="gpt-5-nano",
+    tools=[
+        call_subagent_1,
+        call_subagent_2
+    ],
+    system_prompt="""
+    You are a helpful assistant who can call subagents
+    to calculate the square root or square of a number.
+    """
+)
+```
+
+Main Agent đóng vai trò Orchestrator, quyết định Subagent nào cần được gọi dựa trên yêu cầu của User.
+
+</Step>
+
+<Step>
+
+**Step 5 — Chạy thử**
+
+```python
+question = "What is the square root of 456?"
+
+response = main_agent.invoke({
+    "messages": [
+        HumanMessage(content=question)
+    ]
+})
+
+print(response["messages"][-1].content)
+```
+
+Khi nhận câu hỏi, Main Agent sẽ chọn `call_subagent_1`, Subagent 1 tính căn bậc hai và trả kết quả về Main Agent.
+
+</Step>
+
+</StepSlider>
+
+## 3. Khi nào nên sử dụng Multi-Agent?
+
+Multi-Agent phù hợp khi:
+
+- Nhiệm vụ có nhiều lĩnh vực chuyên môn khác nhau.
+- Mỗi nhiệm vụ cần bộ Tools hoặc Instructions riêng.
+- Một Agent duy nhất khó quản lý quá nhiều trách nhiệm.
+- Cần xây dựng hệ thống có nhiều Agent phối hợp với nhau.
+
+Ví dụ:
+
+| Main Agent | Subagents |
+|---|---|
+| Travel Assistant | Flight Agent, Hotel Agent |
+| E-commerce Assistant | Product Agent, Order Agent |
+| Coding Assistant | Code Review Agent, Testing Agent |
+| Customer Support | Billing Agent, Technical Support Agent |
+
+**Lưu ý:** Không phải ứng dụng nào cũng cần Multi-Agent. Với những tác vụ đơn giản, một Agent kết hợp nhiều Tools thường đã đủ. Chỉ nên sử dụng Multi-Agent khi việc phân chia trách nhiệm thực sự mang lại lợi ích.
