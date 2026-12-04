@@ -1,0 +1,418 @@
+---
+title: "Middleware"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Middleware"
+  - "Agents"
+  - "Python"
+date: "2026-12-15"
+thumbnailText: "Dynamic"
+description: "Chọn model, system prompt và tools tại runtime bằng middleware: wrap_model_call và dynamic_prompt."
+---
+
+## 1. Introduction
+
+Khi xây dựng AI Agent, việc sử dụng một model, một system prompt và một danh sách tools cố định có thể đáp ứng những nhu cầu cơ bản.
+
+Tuy nhiên, trong các ứng dụng thực tế, mỗi người dùng có thể có nhu cầu và quyền truy cập khác nhau:
+
+- Câu hỏi đơn giản không cần sử dụng model mạnh.
+- Người dùng ở các quốc gia khác nhau cần system prompt bằng ngôn ngữ tương ứng.
+- Admin và Customer cần được cấp những tools khác nhau.
+- Agent cần thay đổi hành vi dựa trên context của người dùng.
+
+LangChain cung cấp Middleware để giải quyết những vấn đề này thông qua ba kỹ thuật:
+
+1. **Dynamic Model Selection:** Lựa chọn model phù hợp tại runtime.
+2. **Dynamic Prompt:** Tạo system prompt dựa trên runtime context.
+3. **Dynamic Tool Selection:** Kiểm soát tools mà agent được phép sử dụng.
+
+## 2. Dynamic Model Selection
+
+### 2.1. What is Dynamic Model Selection?
+
+Dynamic Model Selection cho phép AI Agent lựa chọn LLM phù hợp dựa trên thông tin của request thay vì luôn sử dụng một model cố định.
+
+Ví dụ:
+
+| Condition | Model |
+|---|---|
+| Conversation ngắn | GPT-5 Nano |
+| Conversation dài | Claude Sonnet 4.6 |
+
+Mục tiêu là tối ưu chi phí và khả năng xử lý tùy theo độ phức tạp của tác vụ.
+
+### 2.2. Implementation
+
+<StepSlider>
+
+<Step>
+
+**Initialize models**
+
+```python
+from langchain.chat_models import init_chat_model
+
+large_model = init_chat_model("claude-sonnet-4-6")
+standard_model = init_chat_model("gpt-5-nano")
+```
+
+</Step>
+
+<Step>
+
+**Create middleware**
+
+Sử dụng `@wrap_model_call` để can thiệp vào quá trình gọi model.
+
+```python
+from typing import Callable
+
+from langchain.agents.middleware import (
+    ModelRequest,
+    ModelResponse,
+    wrap_model_call,
+)
+
+@wrap_model_call
+def state_based_model(
+    request: ModelRequest,
+    handler: Callable[[ModelRequest], ModelResponse],
+) -> ModelResponse:
+
+    message_count = len(request.messages)
+
+    if message_count > 10:
+        model = large_model
+    else:
+        model = standard_model
+
+    request = request.override(model=model)
+
+    return handler(request)
+```
+
+Giải thích:
+
+- `request.messages`: Danh sách messages trong request.
+- `request.override(model=model)`: Thay đổi model được sử dụng.
+- `handler(request)`: Tiếp tục thực hiện model call với request mới.
+
+</Step>
+
+<Step>
+
+**Register middleware**
+
+```python
+from langchain.agents import create_agent
+
+agent = create_agent(
+    model="gpt-5-nano",
+    middleware=[state_based_model],
+)
+```
+
+</Step>
+
+</StepSlider>
+
+### 2.3. Practical Use Cases
+
+- Customer Support: Model nhẹ xử lý FAQ, model mạnh xử lý vấn đề phức tạp.
+- Coding Assistant: Model nhẹ trả lời câu hỏi cơ bản, model mạnh hỗ trợ debugging.
+- RAG Chatbot: Model mạnh tổng hợp thông tin từ nhiều tài liệu.
+- AI Agent: Lựa chọn model dựa trên độ phức tạp của task.
+
+**Note:** Message count chỉ là một heuristic. Trong production, có thể kết hợp token count, task complexity và kết quả đánh giá request để lựa chọn model chính xác hơn.
+
+## 3. Dynamic Prompt
+
+### 3.1. What is Dynamic Prompt?
+
+Dynamic Prompt cho phép tạo system prompt động dựa trên runtime context.
+
+Thay vì sử dụng một system prompt cố định cho tất cả người dùng, agent có thể điều chỉnh instructions tùy theo:
+
+- Ngôn ngữ người dùng.
+- User role.
+- User preferences.
+- Loại tác vụ đang thực hiện.
+
+Ví dụ: Một chatbot có thể trả lời bằng tiếng Anh, tiếng Việt, tiếng Pháp hoặc tiếng Tây Ban Nha tùy theo ngôn ngữ người dùng.
+
+### 3.2. Implementation
+
+<StepSlider>
+
+<Step>
+
+**Define Context**
+
+Sử dụng dataclass để định nghĩa cấu trúc context.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class LanguageContext:
+    user_language: str = "English"
+```
+
+</Step>
+
+<Step>
+
+**Create Dynamic Prompt**
+
+Sử dụng `@dynamic_prompt` để tạo system prompt.
+
+```python
+from langchain.agents.middleware import (
+    ModelRequest,
+    dynamic_prompt,
+)
+
+@dynamic_prompt
+def user_language_prompt(request: ModelRequest) -> str:
+
+    user_language = request.runtime.context.user_language
+
+    base_prompt = "You are a helpful assistant."
+
+    if user_language != "English":
+        return (
+            f"{base_prompt} "
+            f"Only respond in {user_language}."
+        )
+
+    return base_prompt
+```
+
+Giải thích:
+
+- `request.runtime.context`: Truy cập runtime context.
+- `user_language`: Lấy ngôn ngữ người dùng.
+- `return`: Trả về system prompt tương ứng.
+
+</Step>
+
+<Step>
+
+**Register Context and Middleware**
+
+```python
+agent = create_agent(
+    model="gpt-5-nano",
+    context_schema=LanguageContext,
+    middleware=[user_language_prompt],
+)
+```
+
+</Step>
+
+<Step>
+
+**Invoke Agent**
+
+```python
+from langchain.messages import HumanMessage
+
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(content="Hello, how are you?")
+        ]
+    },
+    context=LanguageContext(
+        user_language="Spanish"
+    ),
+)
+```
+
+Có thể truyền các context khác nhau:
+
+```python
+context=LanguageContext(user_language="Irish")
+context=LanguageContext(user_language="Spanish")
+context=LanguageContext(user_language="French")
+```
+
+Agent sẽ tạo system prompt tương ứng cho từng request.
+
+</Step>
+
+</StepSlider>
+
+### 3.3. Practical Use Cases
+
+- Multi-language Chatbot.
+- Role-based Assistant.
+- Personalized AI Assistant.
+- Customer Support.
+- Domain-specific Agent.
+
+Ví dụ, một chatbot bán cây cảnh có thể sử dụng context để điều chỉnh instructions theo ngôn ngữ và vai trò người dùng.
+
+## 4. Dynamic Tool Selection
+
+### 4.1. What is Dynamic Tool Selection?
+
+Dynamic Tool Selection cho phép thay đổi danh sách tools mà LLM có thể sử dụng dựa trên runtime context.
+
+Điều này đặc biệt hữu ích khi xây dựng AI Agent có nhiều nhóm người dùng và yêu cầu phân quyền khác nhau.
+
+Ví dụ:
+
+| User Role | Available Tools |
+|---|---|
+| Internal | Web Search, SQL Query |
+| External | Web Search |
+
+Internal users có thể truy cập database, trong khi external users chỉ được phép tìm kiếm thông tin trên Internet.
+
+### 4.2. Implementation
+
+<StepSlider>
+
+<Step>
+
+**Define Tools**
+
+Ví dụ, chúng ta có hai tools:
+
+```python
+from langchain.tools import tool
+
+@tool
+def web_search(query: str) -> str:
+    """Search the web for information."""
+    return "Web search results"
+
+@tool
+def sql_query(query: str) -> str:
+    """Query the internal database."""
+    return "Database results"
+```
+
+</Step>
+
+<Step>
+
+**Define User Role Context**
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class UserRole:
+    user_role: str = "external"
+```
+
+</Step>
+
+<Step>
+
+**Create Dynamic Tool Middleware**
+
+```python
+from typing import Callable
+
+from langchain.agents.middleware import (
+    ModelRequest,
+    ModelResponse,
+    wrap_model_call,
+)
+
+@wrap_model_call
+def dynamic_tool_call(
+    request: ModelRequest,
+    handler: Callable[[ModelRequest], ModelResponse],
+) -> ModelResponse:
+
+    user_role = request.runtime.context.user_role
+
+    if user_role == "internal":
+        pass
+    else:
+        tools = [web_search]
+        request = request.override(tools=tools)
+
+    return handler(request)
+```
+
+Giải thích:
+
+- `request.runtime.context.user_role`: Lấy role của người dùng.
+- `request.override(tools=tools)`: Thay đổi danh sách tools được cung cấp cho model.
+- `handler(request)`: Tiếp tục thực hiện model call.
+
+</Step>
+
+<Step>
+
+**Register Agent**
+
+```python
+agent = create_agent(
+    model="gpt-5-nano",
+    tools=[web_search, sql_query],
+    middleware=[dynamic_tool_call],
+    context_schema=UserRole,
+)
+```
+
+</Step>
+
+<Step>
+
+**Invoke Agent**
+
+External user:
+
+```python
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="How many artists are in the database?"
+            )
+        ]
+    },
+    context=UserRole(user_role="external"),
+)
+```
+
+Internal user:
+
+```python
+response = agent.invoke(
+    {
+        "messages": [
+            HumanMessage(
+                content="How many artists are in the database?"
+            )
+        ]
+    },
+    context=UserRole(user_role="internal"),
+)
+```
+
+Kết quả:
+
+- External: Chỉ có `web_search`.
+- Internal: Có cả `web_search` và `sql_query`.
+
+</Step>
+
+</StepSlider>
+
+### 4.3. Practical Use Cases
+
+- E-commerce: Customer và Admin có quyền truy cập tools khác nhau.
+- CRM: Sales và Manager có quyền truy cập dữ liệu khác nhau.
+- Internal Assistant: Chỉ nhân viên được phép truy cập tài liệu nội bộ.
+- Banking: Giới hạn các thao tác tài chính theo quyền người dùng.
+
+**Security Note:** Dynamic Tool Selection không nên là lớp bảo mật duy nhất. Role phải được xác thực ở backend, không tin dữ liệu do client tự gửi. Mỗi tool cần kiểm tra authorization độc lập và database nên áp dụng quyền truy cập tối thiểu cần thiết.
