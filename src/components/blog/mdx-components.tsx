@@ -140,7 +140,7 @@ export const mdxComponents: MDXComponents = {
   h3: ({ className, ...props }) => (
     <h3
       className={cn(
-        "mt-8 mb-2 scroll-mt-24 font-heading text-xl font-semibold text-surface-foreground",
+        "mt-7 mb-2 scroll-mt-24 font-heading text-lg font-semibold text-surface-foreground",
         className,
       )}
       {...props}
@@ -149,7 +149,7 @@ export const mdxComponents: MDXComponents = {
   h4: ({ className, ...props }) => (
     <h4
       className={cn(
-        "mt-6 mb-2 font-heading text-lg font-semibold text-surface-foreground",
+        "mt-6 mb-2 font-heading text-base font-semibold text-surface-foreground",
         className,
       )}
       {...props}
