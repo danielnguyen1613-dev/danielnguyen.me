@@ -73,7 +73,7 @@ export function BlogCard({ post, className }: BlogCardProps) {
                 {post.thumbnailText}
               </span>
             ) : null}
-            <p className="line-clamp-3 font-heading text-base leading-snug font-bold text-white">
+            <p className="line-clamp-2 font-heading text-base leading-snug font-bold text-white">
               {post.title}
             </p>
             <time
