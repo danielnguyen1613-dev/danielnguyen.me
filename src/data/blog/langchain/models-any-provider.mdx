@@ -1,0 +1,221 @@
+---
+title: "Models"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Models"
+  - "Python"
+date: "2026-12-21"
+thumbnailText: "Deep Agents"
+description: "init_chat_model() và kiến trúc model-agnostic: đổi provider mà không viết lại Agent."
+---
+
+## 1. Introduction
+
+Trong quá trình xây dựng AI Agents, một trong những quyết định quan trọng là lựa chọn AI model phù hợp. Hiện nay có rất nhiều model providers như OpenAI, Anthropic, Google, Mistral và Ollama. Mỗi provider có những models với ưu điểm khác nhau về khả năng reasoning, tốc độ, chi phí và quyền kiểm soát dữ liệu.
+
+Nếu tích hợp trực tiếp API của từng provider, developer có thể phải thay đổi code khi muốn chuyển đổi model.
+**LangChain giải quyết vấn đề này bằng cách cung cấp một interface thống nhất để làm việc với nhiều model providers.**
+
+Thông qua `init_chat_model()`, chúng ta có thể thay đổi model mà không cần viết lại toàn bộ Agent.
+
+## 2. What is a Model Provider?
+
+Model Provider là công ty hoặc nền tảng cung cấp AI models và cho phép developer tương tác với chúng thông qua API.
+
+Một số providers phổ biến:
+
+| Provider | Model examples |
+|---|---|
+| OpenAI | GPT series, o-series |
+| Anthropic | Claude Haiku, Sonnet, Opus |
+| Google | Gemini |
+| Meta | Llama |
+| Mistral | Mistral |
+| Ollama | Qwen, Llama, Mistral |
+
+LangChain hỗ trợ hơn 50 chat model providers.
+Thay vì sử dụng SDK riêng cho từng provider, chúng ta có thể sử dụng chung một interface.
+
+```python
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model("anthropic:claude-haiku-4-5")
+response = model.invoke("Explain AI Agents")
+print(response.content)
+```
+
+Cú pháp:
+
+```text
+init_chat_model("provider:model_name")
+```
+
+Trong đó:
+
+- `provider`: Tên nhà cung cấp.
+- `model_name`: Tên model cần sử dụng.
+
+## 3. Model Categories
+
+Models được chia thành ba nhóm chính.
+
+<StepSlider>
+
+<Step>
+
+**Proprietary & Conversational Models**
+
+Các models thương mại được tối ưu cho hội thoại, instruction-following và những tác vụ tổng quát.
+
+Ví dụ:
+
+- Claude Haiku / Sonnet.
+- GPT-4.1.
+- Gemini Flash.
+
+Use cases:
+
+- Chatbots.
+- Customer support.
+- Content generation.
+- Summarization.
+- General-purpose AI agents.
+
+</Step>
+
+<Step>
+
+**Advanced Reasoning Models**
+
+Các models được tối ưu cho những tác vụ yêu cầu suy luận nhiều bước và giải quyết vấn đề phức tạp.
+
+Ví dụ:
+
+- Claude Opus.
+- OpenAI o-series.
+- Gemini Pro.
+
+Use cases:
+
+- Complex problem-solving.
+- Code generation.
+- Mathematical reasoning.
+- Multi-step planning.
+- Complex agent workflows.
+
+</Step>
+
+<Step>
+
+**Open-Source & Open-Weight Models**
+
+Các models có trọng số được công khai, cho phép developer triển khai trên hạ tầng riêng hoặc chạy local.
+
+Ví dụ:
+
+- Llama.
+- Mistral.
+- Qwen.
+
+Use cases:
+
+- Local AI agents.
+- Private AI applications.
+- Self-hosted inference.
+- Cost optimization.
+
+Lưu ý: Open-weight không đồng nghĩa với open-source hoàn toàn. Cần kiểm tra license của từng model.
+
+</Step>
+
+</StepSlider>
+
+## 4. Model-Agnostic Architecture
+
+Đây là concept quan trọng nhất của bài học.
+
+**Model-agnostic** nghĩa là Agent không bị phụ thuộc vào một model provider cụ thể.
+
+Thay vì xây dựng Agent gắn chặt với OpenAI hoặc Anthropic, chúng ta sử dụng một interface chung để giao tiếp với models.
+
+![Model-agnostic: AI Agent → LangChain init_chat_model() → OpenAI GPT, Anthropic Claude, hoặc Ollama Qwen](/images/blog/model-agnostic-architecture.svg)
+
+Ví dụ, chúng ta có thể thay đổi model:
+
+```python
+# Anthropic
+model = init_chat_model("anthropic:claude-haiku-4-5")
+
+# OpenAI
+model = init_chat_model("openai:gpt-4.1")
+
+# Ollama
+model = init_chat_model("ollama:qwen2.5:7b")
+```
+
+Agent logic không cần thay đổi chỉ vì chúng ta đổi model.
+
+Lợi ích:
+
+- Giảm sự phụ thuộc vào một provider.
+- Dễ dàng thử nghiệm nhiều models.
+- Linh hoạt trong việc tối ưu chi phí.
+- Dễ dàng chuyển đổi giữa cloud và local models.
+
+## 5. Centralized Model Configuration
+
+Tất cả các Labs đều sử dụng chung một model object được khai báo trong:
+
+```text
+project/
+└── python/
+    ├── models.py
+    ├── lab_1.py
+    ├── lab_2.py
+    ├── lab_3.py
+    └── ...
+```
+
+File `models.py` chịu trách nhiệm khởi tạo và export model.
+
+```python
+# python/models.py
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model("anthropic:claude-haiku-4-5")
+```
+
+Các Lab chỉ cần import:
+
+```python
+from models import model
+
+response = model.invoke("Hello, AI Agent!")
+print(response.content)
+```
+
+Khi muốn thay đổi model, chỉ cần chỉnh sửa một file duy nhất.
+
+Ví dụ:
+
+```python
+# python/models.py
+
+# Workshop default
+model = init_chat_model("anthropic:claude-haiku-4-5")
+
+# Local model
+# model = init_chat_model("ollama:qwen2.5:7b")
+
+# OpenAI
+# model = init_chat_model(
+#     "openai:gpt-5.6",
+#     use_responses_api=True
+# )
+```
+
+Đối với OpenAI chính thức, `use_responses_api=True` được sử dụng để chọn Responses API một cách tường minh. Không nên mặc định áp dụng tùy chọn này cho các provider tương thích OpenAI nếu họ không hỗ trợ Responses API.
+
+**Centralized configuration** giúp tránh duplicate code và đơn giản hóa quá trình quản lý models trong dự án.
