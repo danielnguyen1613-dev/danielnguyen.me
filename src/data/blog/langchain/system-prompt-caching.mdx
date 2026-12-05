@@ -1,0 +1,474 @@
+---
+title: "System Prompt"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "System Prompt"
+  - "Prompt Caching"
+  - "Python"
+date: "2026-12-22"
+thumbnailText: "Deep Agents"
+description: "system_prompt định nghĩa hành vi Agent; Prompt Caching tái sử dụng prefix để giảm chi phí token."
+---
+
+## 1. Giới thiệu
+
+Khi xây dựng AI Agent, việc lựa chọn model và khai báo tools chỉ là một phần của hệ thống. Hai yếu tố quan trọng khác ảnh hưởng trực tiếp đến hành vi và chi phí vận hành của Agent là:
+
+- **System Prompt:** Định nghĩa persona, nhiệm vụ, phạm vi hoạt động và các giới hạn của Agent.
+- **Prompt Caching:** Tái sử dụng phần prompt đã được xử lý trước đó để giảm chi phí token trong những lần gọi model tiếp theo.
+
+Trong Deep Agents, hai tính năng này giúp developer kiểm soát Agent tốt hơn và tối ưu hiệu quả khi triển khai các hệ thống AI có nhiều lượt tương tác.
+
+## 2. System Prompt
+
+### 2.1. System Prompt là gì?
+
+System Prompt là tập hợp các instructions được gửi đến model trong mỗi lần gọi để định hướng cách Agent hoạt động.
+
+Nó có thể định nghĩa:
+
+- **Persona:** Agent đóng vai trò gì?
+- **Domain Scope:** Agent được phép xử lý những lĩnh vực nào?
+- **Constraints:** Những giới hạn và quy tắc Agent phải tuân thủ.
+- **Behavior:** Cách Agent phản hồi và xử lý yêu cầu.
+
+#### System Prompt hoạt động như thế nào?
+
+System Prompt là một phần của mọi model call.
+Trong mỗi lượt tương tác, nó được gửi lại phía trước nội dung conversation để model có thể tiếp tục tuân thủ các instructions đã định nghĩa.
+
+Ví dụ:
+
+```text
+System Prompt:
+You are a LangChain support assistant.
+Only answer questions related to the LangChain ecosystem.
+Politely decline unrelated requests.
+
+User:
+How do I create an AI agent with LangGraph?
+
+Assistant:
+You can use LangGraph to build...
+```
+
+Ở lượt tiếp theo, System Prompt vẫn được gửi cùng request mới.
+
+### 2.2. Cấu hình System Prompt trong Deep Agents
+
+Trong Deep Agents, developer truyền instructions thông qua argument `system_prompt` của `create_deep_agent`.
+
+```python
+from deepagents import create_deep_agent
+
+SYSTEM_PROMPT = """
+You are a professional LangChain support assistant.
+
+Your responsibilities:
+- Answer questions about LangChain.
+- Explain LangGraph and Deep Agents.
+- Provide technical examples when necessary.
+
+Constraints:
+- Only answer questions related to the LangChain ecosystem.
+- Politely decline unrelated requests.
+- Do not generate answers outside your domain.
+"""
+
+agent = create_deep_agent(
+    system_prompt=SYSTEM_PROMPT
+)
+```
+
+Điểm quan trọng: Việc khai báo một biến `SYSTEM_PROMPT` không đồng nghĩa với việc model sẽ nhận được instructions đó.
+
+Bạn phải truyền nó vào `create_deep_agent()` thông qua `system_prompt`.
+
+### 2.3. Domain Scoping: Giới hạn Agent trong một domain cụ thể
+
+Một trong những ứng dụng thực tế quan trọng nhất của System Prompt là Domain Scoping.
+
+Domain Scoping giới hạn phạm vi hoạt động của Agent trong một lĩnh vực cụ thể.
+
+Ví dụ: Xây dựng chatbot hỗ trợ khách hàng cho website bán cây cảnh.
+
+```python
+SYSTEM_PROMPT = """
+You are Green Garden's AI assistant.
+
+Your domain:
+- Indoor plants
+- Plant care
+- Watering schedules
+- Plant diseases
+- Product recommendations
+- Orders and shipping
+
+Rules:
+1. Only answer questions related to plants,
+   gardening, products, and Green Garden services.
+2. If users ask unrelated questions,
+   politely decline and redirect them to plant-related topics.
+3. Never pretend to have information that you do not know.
+4. Provide practical and easy-to-understand answers.
+"""
+
+agent = create_deep_agent(
+    system_prompt=SYSTEM_PROMPT
+)
+```
+
+<StepSlider>
+
+<Step>
+
+**Yêu cầu trong domain**
+
+```text
+User:
+How do I take care of a Monstera plant?
+```
+
+Agent sẽ trả lời bình thường vì câu hỏi thuộc domain.
+
+</Step>
+
+<Step>
+
+**Yêu cầu ngoài domain**
+
+```text
+User:
+Write a Python function to reverse a linked list.
+```
+
+Agent nên từ chối và điều hướng về chủ đề chăm sóc cây cảnh.
+
+</Step>
+
+</StepSlider>
+
+#### Tại sao Domain Scoping quan trọng?
+
+Không có Domain Scoping, chatbot hỗ trợ khách hàng có thể trả lời bất kỳ câu hỏi nào, kể cả những nội dung không liên quan đến sản phẩm.
+
+Bài học đưa ra ví dụ về chatbot Pepper của Chipotle: chatbot đã trả lời một yêu cầu viết Python thay vì từ chối và hướng người dùng quay lại chức năng đặt đồ ăn.
+
+Đây là lý do các chatbot doanh nghiệp cần được giới hạn rõ ràng về domain.
+
+## 3. Prompt Caching
+
+### 3.1. Prompt Caching là gì?
+
+Prompt Caching là kỹ thuật cho phép model provider tái sử dụng phần prompt đã được xử lý trước đó thay vì phải xử lý lại toàn bộ nội dung trong mỗi request.
+
+Trong một AI Agent, mỗi model call thường chứa nhiều thành phần:
+
+- System Prompt
+- Tool Definitions
+- Skills
+- Conversation History
+- New User Message
+
+Trong đó, System Prompt, Tools và Skills thường ít thay đổi giữa các lượt gọi.
+Nếu không sử dụng caching, những phần nội dung giống nhau sẽ tiếp tục được gửi và tính phí theo mức giá thông thường.
+
+Prompt Caching giúp provider tái sử dụng phần prefix giống nhau giữa các request, từ đó giảm chi phí xử lý input tokens.
+
+### 3.2. Tại sao Prompt Caching quan trọng với AI Agents?
+
+AI Agent thường hoạt động theo vòng lặp:
+
+1. Nhận yêu cầu từ user.
+2. Gửi prompt đến model.
+3. Model quyết định sử dụng tool.
+4. Tool thực thi và trả kết quả.
+5. Model tiếp tục xử lý.
+6. Lặp lại cho đến khi hoàn thành nhiệm vụ.
+
+Trong quá trình này, System Prompt và Tool Definitions có thể được gửi đi nhiều lần.
+
+Ví dụ:
+
+```text
+System Prompt:       2,000 tokens
+Tool Definitions:    2,000 tokens
+Skills:              1,200 tokens
+Conversation:          500 tokens
+New User Message:       10 tokens
+----------------------------------
+Total:                5,710 tokens
+```
+
+Nếu mỗi request đều phải xử lý toàn bộ 5,710 tokens, chi phí sẽ tăng đáng kể khi Agent thực hiện nhiều vòng lặp.
+
+Prompt Caching giúp giải quyết vấn đề này bằng cách tái sử dụng phần nội dung đã được cache.
+
+## 4. Prompt Caching hoạt động như thế nào?
+
+![Prompt Caching: Lượt 1 tính full cost, snapshot cached prefix, Lượt 2 đọc cache với chi phí thấp hơn cho phần prefix](/images/blog/prompt-caching-turns.svg)
+
+<StepSlider>
+
+<Step>
+
+**Lượt 1: Mọi thứ đều mới**
+
+Ở request đầu tiên, chưa có cache.
+
+Model cần xử lý toàn bộ prompt:
+
+```text
+System Prompt
+Tools
+Skills
+Conversation History
+User Message: "Good morning!"
+```
+
+Giả sử:
+
+- System Prompt + Tools + Skills: 5,200 tokens.
+- User Message: 3 tokens.
+
+Tổng cộng: 5,203 tokens.
+
+Ở lượt đầu tiên, tất cả đều được tính theo mức giá input thông thường (100%).
+
+Sau khi request được xử lý, provider có thể tạo cache snapshot cho phần prompt phù hợp.
+
+</Step>
+
+<Step>
+
+**Snapshot phần Prefix**
+
+Sau lượt đầu tiên, provider lưu lại phần prompt có thể tái sử dụng.
+
+Ví dụ:
+
+```text
+Cached Prefix:
+├── System Prompt
+├── Tools
+├── Skills
+└── Conversation: "Good morning!"
+```
+
+Phần prefix này có thể được sử dụng lại trong những request tiếp theo nếu đáp ứng điều kiện caching của provider.
+
+</Step>
+
+<Step>
+
+**Lượt 2: Chỉ nội dung mới là fresh**
+
+Khi người dùng gửi message mới:
+
+```text
+User:
+What's the weather?
+```
+
+Request tiếp theo vẫn chứa phần prompt cũ và message mới.
+
+Tuy nhiên:
+
+- 5,203 tokens trước đó có thể được đọc từ cache.
+- 3 tokens mới cần được xử lý như nội dung mới.
+
+Theo ví dụ minh họa trong bài học:
+
+| Loại token | Tokens | Chi phí |
+|---|---:|---:|
+| Initial prompt | 5,200 | 100% |
+| First user message | 3 | 100% |
+| Cached prefix | 5,203 | 10% |
+| New user message | 3 | 100% |
+
+Lưu ý: 10% là tỷ lệ chi phí minh họa trong sơ đồ, không phải mức giá cố định của tất cả model providers.
+
+**Ý tưởng cốt lõi:** Phần nội dung đã được cache có thể được tính phí thấp hơn đáng kể so với input tokens thông thường.
+
+</Step>
+
+</StepSlider>
+
+## 5. Cache Breakpoints
+
+### 5.1. Cache Breakpoint là gì?
+
+Cache Breakpoint là một marker được đặt tại một vị trí cụ thể trong request nhằm thông báo cho provider:
+
+"Cache toàn bộ nội dung nằm trước vị trí này."
+
+![Cache Breakpoint: System Prompt, Tools, Skills nằm trước breakpoint; New User Message nằm sau](/images/blog/cache-breakpoint.svg)
+
+Provider có thể lưu phần nội dung trước breakpoint để tái sử dụng trong những request tiếp theo.
+Phần nội dung sau breakpoint được xử lý như nội dung mới.
+
+Điều này giúp developer kiểm soát rõ hơn phần nào của prompt nên được cache.
+
+### 5.2. Explicit Caching và Implicit Caching
+
+Các model providers không triển khai Prompt Caching theo cùng một cách.
+Có hai cơ chế chính:
+
+**Explicit Caching**
+
+Developer chủ động đánh dấu vị trí cache thông qua cache breakpoints.
+
+**Implicit Caching**
+
+Provider tự động nhận diện phần prefix giống nhau giữa các request và tận dụng caching mà không cần developer đặt breakpoint thủ công.
+
+### 5.3. Hỗ trợ theo Provider
+
+Theo bảng so sánh trong bài học:
+
+| Provider | Explicit Cache Breakpoints |
+|---|---|
+| Anthropic | Supported |
+| OpenAI | Not supported |
+| Gemini | Supported |
+| AWS Bedrock | Depends on provider |
+| Fireworks | Not supported |
+
+Với các provider không hỗ trợ explicit breakpoints, Deep Agents cố gắng tận dụng provider-side implicit caching.
+
+Lưu ý: Khả năng caching và API support có thể thay đổi theo từng model và phiên bản provider.
+
+## 6. Deep Agents tối ưu Prompt Caching như thế nào?
+
+Deep Agents harness thực hiện best-effort optimization để tận dụng khả năng caching của từng provider.
+
+Có ba cách chính:
+
+<StepSlider>
+
+<Step>
+
+**Thiết lập Explicit Cache Breakpoints**
+
+Với provider hỗ trợ explicit caching, Deep Agents tự động thiết lập cache breakpoints khi phù hợp.
+
+Điều này giúp provider biết phần nào của prompt có thể được lưu và tái sử dụng.
+
+</Step>
+
+<Step>
+
+**Tận dụng Implicit Caching**
+
+Với provider không hỗ trợ explicit breakpoints, Deep Agents cố gắng tận dụng cơ chế implicit caching có sẵn.
+
+Provider tự động nhận diện phần prefix giống nhau giữa các request.
+
+</Step>
+
+<Step>
+
+**Cấu trúc Prompt để tối đa Cache Reads**
+
+Cách tổ chức prompt ảnh hưởng trực tiếp đến hiệu quả caching.
+
+Một nguyên tắc quan trọng là giữ những phần ít thay đổi ở đầu prompt.
+
+```text
+Request Structure:
+
+1. System Prompt       (Static)
+2. Tool Definitions    (Mostly Static)
+3. Skills              (Mostly Static)
+4. Conversation        (Dynamic)
+5. New User Message    (Dynamic)
+```
+
+Nếu phần prefix được giữ ổn định giữa các request, khả năng tái sử dụng cache sẽ tốt hơn.
+
+Ngoài ra, các provider có thể có những quy tắc riêng về:
+
+- Cache TTL (Time To Live).
+- Cache Prewarming.
+- Routing Keys.
+- Cache Breakpoints.
+- Prefix Matching.
+
+Vì vậy, caching implementation của một provider không nhất thiết có thể áp dụng nguyên xi cho provider khác.
+
+</Step>
+
+</StepSlider>
+
+## 7. Hiệu quả thực tế: Giảm chi phí nhờ Prompt Caching
+
+Để đánh giá hiệu quả thực tế, bài học sử dụng Deep Agents evaluation suite trên ba model:
+
+- `claude-haiku-4-5`
+- `gpt-5.4-mini`
+- `gemini-3.5-flash`
+
+Kết quả cho thấy Prompt Caching giúp giảm chi phí token từ 49% đến 80% trên các agent trajectories được đánh giá.
+
+| Model | Mức giảm chi phí | Chi phí còn lại |
+|---|---:|---:|
+| claude-haiku-4-5 | 77% | 23% |
+| gpt-5.4-mini | 80% | 20% |
+| gemini-3.5-flash | 49% | 51% |
+
+<StepSlider>
+
+<Step>
+
+**Anthropic - Giảm 77%**
+
+Anthropic hỗ trợ explicit cache breakpoints.
+
+Nhờ khả năng đánh dấu rõ ràng các vị trí cache, một phần lớn prompt có thể được tái sử dụng.
+
+Kết quả: Giảm 77% chi phí trong evaluation được trình bày.
+
+</Step>
+
+<Step>
+
+**OpenAI - Giảm 80%**
+
+OpenAI sử dụng automatic longest-prefix caching.
+
+Provider nhận diện phần prefix giống nhau giữa các request và tự động tận dụng cache.
+
+Kết quả: Giảm 80% chi phí trong evaluation được trình bày.
+
+</Step>
+
+<Step>
+
+**Gemini - Giảm 49%**
+
+Gemini hỗ trợ implicit caching.
+
+Tuy nhiên, implicit caching không đảm bảo mức tiết kiệm cố định cho mọi request.
+
+Trong evaluation, kết quả vẫn đạt mức giảm 49%.
+
+**Lưu ý:** Đây là kết quả benchmark trong một evaluation suite cụ thể, không phải cam kết rằng mọi ứng dụng hoặc conversation sẽ đạt cùng mức tiết kiệm.
+
+</Step>
+
+</StepSlider>
+
+### 7.4. Conversation càng dài càng hưởng lợi nhiều hơn
+
+Prompt Caching đặc biệt hữu ích với những Agent thực hiện các tác vụ kéo dài.
+
+Lý do:
+
+- System Prompt được sử dụng lại nhiều lần.
+- Tool Definitions thường không thay đổi.
+- Skills tiếp tục được giữ trong prompt.
+- Nhiều model calls có thể sử dụng chung phần cached prefix.
+
+Conversation càng dài và có nhiều lượt gọi model với prefix ổn định thì cơ hội tiết kiệm chi phí càng lớn.
