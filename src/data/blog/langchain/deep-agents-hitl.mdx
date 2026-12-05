@@ -1,0 +1,311 @@
+---
+title: "Human-in-the-Loop"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "HITL"
+  - "Python"
+date: "2026-12-26"
+thumbnailText: "Deep Agents"
+description: "HITL trong Deep Agents: interrupt_on, checkpointer, thread_id và Command(resume) để kiểm soát tool calls nhạy cảm."
+---
+
+## 1. Human-in-the-Loop là gì?
+
+**Human-in-the-Loop (HITL)** là cơ chế cho phép con người tham gia vào quá trình thực thi của AI Agent, đặc biệt trước khi Agent thực hiện những hành động nhạy cảm hoặc có tác động đến hệ thống bên ngoài.
+
+Trong các bài học trước, chúng ta đã tìm hiểu:
+
+- **Tools:** Cho phép Agent tương tác với hệ thống bên ngoài, gọi API, truy vấn dữ liệu hoặc thực hiện hành động.
+- **Messages, Threads và Checkpointers:** Giúp Agent quản lý lịch sử hội thoại, lưu trạng thái và tiếp tục thực thi.
+
+HITL kết hợp hai khái niệm này để tạo ra một cơ chế kiểm soát:
+
+Thay vì để Agent tự động thực hiện mọi hành động, hệ thống sẽ tạm dừng khi phát hiện một tool call cần sự phê duyệt của con người.
+
+Ví dụ:
+
+- Gửi email cho khách hàng.
+- Xóa file trên hệ thống.
+- Cập nhật dữ liệu trong database.
+- Thực hiện giao dịch hoặc thay đổi thông tin quan trọng.
+
+Agent có thể chuẩn bị hành động, nhưng chưa được phép thực thi cho đến khi con người đưa ra quyết định.
+
+### Tại sao cần HITL?
+
+Có hai lý do chính:
+
+**1. Safety – Đảm bảo an toàn**
+
+Một AI Agent có thể đưa ra quyết định sai hoặc truyền những arguments không chính xác vào tool.
+HITL tạo ra một lớp kiểm soát trước khi hành động thực sự xảy ra.
+
+**2. Suspend Execution – Tạm dừng thực thi**
+
+Agent không cần tiếp tục hoạt động trong lúc chờ con người phản hồi.
+Thay vào đó, hệ thống lưu trạng thái hiện tại và tạm dừng. Khi con người đưa ra quyết định, Agent có thể tiếp tục từ đúng vị trí đã dừng.
+
+## 2. Kiến trúc Human-in-the-Loop
+
+HITL có thể được hiểu thông qua một workflow gồm các thành phần:
+
+- **Agent:** Đưa ra quyết định và đề xuất tool call.
+- **interrupt_on:** Xác định những tool cần sự phê duyệt.
+- **Checkpointer:** Lưu trạng thái Agent khi bị tạm dừng.
+- **Human:** Kiểm tra và đưa ra quyết định.
+- **Command(resume=...):** Gửi quyết định để tiếp tục thực thi.
+
+![HITL workflow: User -> Agent -> Propose Tool Call -> interrupt_on -> Sensitive Interrupt hoặc Normal Execute -> Human Review -> Resume](/images/blog/deep-agents-hitl-workflow.svg)
+
+Điểm quan trọng: Khi một tool được yêu cầu interrupt, tool chưa được thực thi. Agent trả về trạng thái chờ phê duyệt và lưu lại tiến trình.
+
+## 3. Bốn thành phần quan trọng trong HITL
+
+<StepSlider>
+
+<Step>
+
+**interrupt_on**
+
+`interrupt_on` xác định những tool nào cần con người kiểm duyệt trước khi thực thi.
+
+```python
+interrupt_on = {
+    "send_email": {
+        "allowed_decisions": [
+            "approve",
+            "edit",
+            "reject"
+        ]
+    },
+    "delete_file": {
+        "allowed_decisions": [
+            "approve",
+            "reject"
+        ]
+    }
+}
+```
+
+- `send_email`: Cần kiểm duyệt trước khi gửi email.
+- `delete_file`: Cần kiểm duyệt trước khi xóa file.
+
+Không phải tất cả tool đều cần HITL. Những tool chỉ đọc dữ liệu hoặc thực hiện thao tác an toàn có thể chạy tự động.
+
+</Step>
+
+<Step>
+
+**Checkpointer**
+
+Checkpointer lưu trạng thái của Agent khi execution bị interrupt.
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+
+checkpointer = MemorySaver()
+```
+
+Khi Agent bị tạm dừng, Checkpointer lưu lại trạng thái để có thể khôi phục và tiếp tục sau đó.
+
+Nếu không có cơ chế lưu trạng thái, hệ thống sẽ không thể tiếp tục workflow từ đúng vị trí đã dừng.
+
+Lưu ý: `MemorySaver()` phù hợp cho local development. Production cần persistence phù hợp với yêu cầu lưu trữ và khôi phục.
+
+</Step>
+
+<Step>
+
+**thread_id**
+
+`thread_id` định danh một luồng thực thi, giúp hệ thống tìm lại trạng thái đã lưu.
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "email-approval-001"
+    }
+}
+```
+
+Khi Agent bị interrupt, lần resume tiếp theo phải dùng cùng `thread_id` để khôi phục đúng trạng thái.
+
+Nếu dùng `thread_id` khác, hệ thống sẽ không tiếp tục từ checkpoint của thread ban đầu.
+
+</Step>
+
+<Step>
+
+**Command(resume=...)**
+
+`Command(resume=...)` tiếp tục Agent sau khi con người đưa ra quyết định.
+
+```python
+from langgraph.types import Command
+
+result = agent.invoke(
+    Command(resume=human_decision),
+    config=config
+)
+```
+
+- `Command`: Lệnh điều khiển workflow.
+- `resume`: Quyết định của con người.
+- `config`: Chứa `thread_id` để khôi phục đúng trạng thái.
+
+Đây là bước chuyển từ trạng thái tạm dừng sang tiếp tục thực thi.
+
+</Step>
+
+</StepSlider>
+
+## 4. Bốn loại quyết định trong Human-in-the-Loop
+
+Khi Agent bị interrupt, con người có thể đưa ra bốn loại quyết định.
+
+![Approve, Edit, Reject, Respond](/images/blog/hitl-decisions.svg)
+
+Chi tiết từng loại:
+
+<StepSlider>
+
+<Step>
+
+**Approve – Chấp thuận**
+
+Cho phép Agent thực thi tool với arguments ban đầu.
+
+```json
+{
+  "tool": "send_email",
+  "arguments": {
+    "to": "customer@example.com",
+    "subject": "Order Confirmation",
+    "body": "Your order has been confirmed."
+  }
+}
+```
+
+Human chọn `approve` → Tool được thực thi với arguments ban đầu.
+
+Use case: duyệt email trước khi gửi, phê duyệt cập nhật dữ liệu, cho phép hành động quan trọng.
+
+</Step>
+
+<Step>
+
+**Edit – Chỉnh sửa**
+
+Cho phép chỉnh sửa arguments trước khi tool thực thi.
+
+Agent đề xuất:
+
+```json
+{
+  "to": "customer@example.com"
+}
+```
+
+Human sửa thành:
+
+```json
+{
+  "to": "support@example.com"
+}
+```
+
+Agent tiếp tục với arguments đã chỉnh sửa.
+
+Use case: sửa email người nhận, điều chỉnh nội dung, thay đổi thông tin trước khi cập nhật database.
+
+Lưu ý: nên chỉnh sửa thận trọng. Thay đổi quá lớn có thể khiến model đánh giá lại kế hoạch.
+
+</Step>
+
+<Step>
+
+**Reject – Từ chối**
+
+Không cho phép tool thực thi.
+
+```json
+{
+  "tool": "delete_file",
+  "arguments": {
+    "path": "/important/data.csv"
+  }
+}
+```
+
+Human chọn `reject` → Tool không chạy. Agent nhận thông tin bị từ chối và có thể điều chỉnh bước tiếp theo.
+
+Use case: ngăn xóa dữ liệu quan trọng, từ chối thao tác không hợp lệ, chặn hành động không được phép.
+
+</Step>
+
+<Step>
+
+**Respond – Phản hồi**
+
+Dùng khi con người cần cung cấp thông tin trực tiếp cho Agent.
+
+```python
+ask_user("What's your budget?")
+```
+
+Human nhập:
+
+```text
+$500
+```
+
+Agent nhận `$500` như kết quả của tool `ask_user`.
+
+Use case: hỏi ngân sách, thu thập thông tin còn thiếu, lấy yêu cầu trước khi tiếp tục.
+
+**Quan trọng:** Không dùng `respond` để từ chối tool có side effect như `send_email` hoặc `delete_file`. Với `respond`, hệ thống xem nội dung nhập là kết quả tool — model có thể hiểu nhầm hành động đã thành công. Muốn chặn hành động, dùng `reject`.
+
+</Step>
+
+</StepSlider>
+
+## 5. Ví dụ thực tế: AI Agent gửi email có kiểm duyệt
+
+Giả sử AI Agent có khả năng gửi email cho khách hàng.
+
+**1. User yêu cầu**
+
+```text
+Send an order confirmation email
+to customer@example.com.
+```
+
+**2. Agent chuẩn bị + HITL interrupt**
+
+Agent tạo nội dung email và đề xuất gọi `send_email`.
+
+Vì `send_email` nằm trong `interrupt_on`, hệ thống tạm dừng trước khi gửi.
+
+**3. Human Review**
+
+```text
+Email Approval
+
+To: customer@example.com
+Subject: Order Confirmation
+Body: Your order has been confirmed.
+
+[Approve] [Edit] [Reject]
+```
+
+Người dùng chọn Approve.
+
+**4. Resume và Execute**
+
+Hệ thống gửi quyết định qua `Command(resume=...)` với cùng `thread_id`.
+
+Agent tiếp tục, thực thi `send_email`, nhận kết quả tool và trả về thông báo hoàn thành.
+
+Email chỉ được gửi sau khi có phê duyệt.

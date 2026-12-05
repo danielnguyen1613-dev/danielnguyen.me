@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900" role="img" aria-labelledby="title desc">
+  <title id="title">Deep Agents HITL workflow</title>
+  <desc id="desc">User to Agent to Propose Tool Call. interrupt_on routes Sensitive tools to Interrupt and Human Review, then Resume. Normal tools execute directly.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="900" height="900" fill="#222222"/>
+
+  <!-- main vertical arrows -->
+  <line x1="450" y1="95" x2="450" y2="125" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="205" x2="450" y2="235" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="315" x2="450" y2="345" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="425" x2="250" y2="470" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="425" x2="650" y2="470" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- sensitive path -->
+  <line x1="250" y1="540" x2="250" y2="575" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="250" y1="655" x2="250" y2="690" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="250" y1="770" x2="250" y2="805" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- normal path -->
+  <line x1="650" y1="540" x2="650" y2="805" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="200" y="30" width="500" height="65" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="67" font-size="22">User</text>
+
+    <rect x="200" y="125" width="500" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="168" font-size="22">Agent</text>
+
+    <rect x="200" y="235" width="500" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="278" font-size="20">Propose Tool Call</text>
+
+    <rect x="200" y="345" width="500" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="388" font-size="20">Check interrupt_on</text>
+
+    <rect x="100" y="470" width="300" height="70" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="250" y="508" font-size="18">Sensitive Tool</text>
+
+    <rect x="500" y="470" width="300" height="70" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="650" y="508" font-size="18">Normal Tool</text>
+
+    <rect x="100" y="575" width="300" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="250" y="608" font-size="18">INTERRUPT</text>
+    <text x="250" y="635" font-size="13" font-weight="500" fill="#d5d5d5">Save state (Checkpointer)</text>
+
+    <rect x="100" y="690" width="300" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="250" y="723" font-size="17">Human Review</text>
+    <text x="250" y="750" font-size="12" font-weight="500" fill="#d5d5d5">Approve / Edit / Reject / Respond</text>
+
+    <rect x="100" y="805" width="300" height="65" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="250" y="840" font-size="18">Resume / Continue</text>
+
+    <rect x="500" y="805" width="300" height="65" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="650" y="840" font-size="18">Execute Tool</text>
+  </g>
+</svg>

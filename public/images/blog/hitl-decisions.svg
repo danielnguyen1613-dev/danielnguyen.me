@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 320" role="img" aria-labelledby="title desc">
+  <title id="title">HITL decisions</title>
+  <desc id="desc">Four human decisions: Approve executes original args, Edit executes modified args, Reject skips the tool, Respond returns human input to the agent.</desc>
+  <rect width="1100" height="320" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="40" y="40" width="240" height="240" rx="12" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="160" y="95" font-size="24">Approve</text>
+    <text x="160" y="150" font-size="16" font-weight="500" fill="#d5d5d5">Execute tool</text>
+    <text x="160" y="185" font-size="16" font-weight="500" fill="#d5d5d5">Keep arguments</text>
+    <text x="160" y="240" font-size="15" font-weight="500" fill="#e96a45">Agree and run</text>
+
+    <rect x="300" y="40" width="240" height="240" rx="12" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="420" y="95" font-size="24">Edit</text>
+    <text x="420" y="150" font-size="16" font-weight="500" fill="#d5d5d5">Execute tool</text>
+    <text x="420" y="185" font-size="16" font-weight="500" fill="#d5d5d5">Modify arguments</text>
+    <text x="420" y="240" font-size="15" font-weight="500" fill="#d5d5d5">Fix then run</text>
+
+    <rect x="560" y="40" width="240" height="240" rx="12" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="680" y="95" font-size="24">Reject</text>
+    <text x="680" y="150" font-size="16" font-weight="500" fill="#d5d5d5">Skip tool</text>
+    <text x="680" y="185" font-size="16" font-weight="500" fill="#d5d5d5">Do not execute</text>
+    <text x="680" y="240" font-size="15" font-weight="500" fill="#d5d5d5">Do not run</text>
+
+    <rect x="820" y="40" width="240" height="240" rx="12" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="940" y="95" font-size="24">Respond</text>
+    <text x="940" y="150" font-size="16" font-weight="500" fill="#d5d5d5">No tool execute</text>
+    <text x="940" y="185" font-size="16" font-weight="500" fill="#d5d5d5">Return human input</text>
+    <text x="940" y="240" font-size="15" font-weight="500" fill="#d5d5d5">Answer agent</text>
+  </g>
+</svg>
