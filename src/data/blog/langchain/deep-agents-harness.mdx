@@ -1,0 +1,173 @@
+---
+title: "Deep Agent Harness"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Agents"
+  - "Python"
+date: "2026-12-20"
+thumbnailText: "Deep Agents"
+description: "Agent = Model + Harness. Xây dựng Deep Agent đầu tiên với create_deep_agent()."
+---
+
+## 1. Introduction
+
+Khi xây dựng AI Agent, một LLM đơn thuần thường chưa đủ để xử lý những tác vụ phức tạp trong thực tế.
+
+LLM có khả năng hiểu ngôn ngữ, suy luận và tạo phản hồi. Tuy nhiên, để trở thành một agent có khả năng thực hiện công việc, chúng ta cần thêm một lớp orchestration cung cấp các công cụ, bộ nhớ, ngữ cảnh và khả năng quản lý quá trình thực thi.
+
+Lớp này được gọi là **Agent Harness**.
+
+Deep Agents cung cấp một harness có sẵn, giúp developers xây dựng và tùy chỉnh AI Agent mà không cần tự triển khai tất cả các thành phần từ đầu.
+
+## 2. What is an Agent Harness?
+
+Một trong những khái niệm quan trọng nhất của là:
+
+```text
+Agent = Model + Harness
+```
+
+![Agent = Model + Harness: Model nằm trong Harness gồm Tools, Skills, Memory, Context, System Prompt, Subagents, Filesystem](/images/blog/agent-model-harness.jpg)
+
+Trong đó:
+
+- **Model:** LLM chịu trách nhiệm hiểu yêu cầu, suy luận và tạo phản hồi.
+- **Harness:** Lớp bao quanh model, cung cấp các thành phần và cơ chế cần thiết để agent thực hiện nhiệm vụ.
+
+Có thể hiểu đơn giản:
+
+LLM là bộ não của agent, còn Harness là môi trường và hệ thống hỗ trợ giúp bộ não đó có thể làm việc.
+
+Một Agent Harness có thể bao gồm các thành phần:
+
+| Component | Responsibility |
+|---|---|
+| Model | Xử lý ngôn ngữ, suy luận và tạo phản hồi |
+| Tools | Cho phép agent tương tác với hệ thống bên ngoài |
+| Skills | Cung cấp hướng dẫn và khả năng chuyên biệt |
+| Memory | Lưu trữ thông tin để sử dụng trong tương lai |
+| System Prompt | Định nghĩa vai trò, mục tiêu và hành vi |
+| Context | Cung cấp ngữ cảnh cần thiết cho agent |
+| Subagents | Phân chia công việc cho các agent chuyên biệt |
+
+Các thành phần này phối hợp với nhau để tạo nên một agent có khả năng xử lý những tác vụ phức tạp hơn việc chỉ trả lời câu hỏi.
+
+## 3. Understanding Deep Agents
+
+**Deep Agents** là một harness dành cho developers muốn xây dựng AI Agent của riêng mình.
+
+Thay vì phải tự triển khai toàn bộ cơ chế quản lý agent, Deep Agents cung cấp sẵn những thành phần nền tảng như:
+
+- Filesystem
+- Subagents
+- Skills
+- Memory
+
+Điểm quan trọng là developers có quyền tùy chỉnh cách những thành phần này hoạt động.
+
+Bạn có thể quyết định:
+
+- Sử dụng model nào.
+- Agent được phép sử dụng những tools nào.
+- Agent có thể đọc hoặc ghi những dữ liệu nào.
+- Những hành động nào cần Human Approval.
+- Agent sẽ chạy trong môi trường nào.
+
+Điều này giúp Deep Agents trở thành một nền tảng linh hoạt để xây dựng agent phù hợp với từng sản phẩm và use case cụ thể.
+
+## 4. Creating Your First Deep Agent
+
+Mục tiêu đầu tiên là tạo một Deep Agent tối thiểu và thực hiện một request thành công.
+
+<StepSlider>
+
+<Step>
+
+**Import dependencies**
+
+```python
+from deepagents import create_deep_agent
+from models import model
+```
+
+Trong đó:
+
+- `create_deep_agent`: Function dùng để khởi tạo Deep Agent.
+- `model`: Model được import từ file `models.py`.
+
+Course sử dụng một shared model được định nghĩa trong `models.py`, giúp tất cả các bài thực hành sử dụng chung một cấu hình model.
+
+Nếu muốn thay đổi model, chúng ta có thể cập nhật tại một nơi thay vì chỉnh sửa từng lab.
+
+</Step>
+
+<Step>
+
+**Initialize the agent**
+
+```python
+agent = create_deep_agent(model=model)
+```
+
+Đây là cách khởi tạo Deep Agent đơn giản nhất.
+
+`create_deep_agent()` nhận model và tạo một agent bằng cách kết hợp LLM với Deep Agents Harness.
+
+Ở bước này, chúng ta chưa cần tự cấu hình thêm tools, skills hay subagents.
+
+</Step>
+
+<Step>
+
+**Invoke the agent**
+
+```python
+result = agent.invoke({
+    "messages": [
+        {
+            "role": "user",
+            "content": "What is an LLM?"
+        }
+    ]
+})
+```
+
+`invoke()` được sử dụng để thực thi agent.
+
+Input là một dictionary chứa `messages`, với cấu trúc message tương tự cách chúng ta thường làm việc với chat models.
+
+Agent tiếp nhận câu hỏi, xử lý thông qua model và trả về kết quả thực thi.
+
+</Step>
+
+<Step>
+
+**Get the response**
+
+```python
+print(result["messages"][-1].text)
+```
+
+Kết quả trả về chứa danh sách messages.
+
+Chúng ta sử dụng:
+
+- `result["messages"][-1]`: Lấy message cuối cùng.
+- `.text`: Lấy nội dung message dưới dạng plain string.
+
+Ngoài ra, có thể sử dụng `.content` để truy cập raw content blocks.
+
+Sự khác biệt:
+
+| Property | Description |
+|---|---|
+| `.text` | Trả về nội dung dạng chuỗi |
+| `.content` | Trả về các content blocks gốc |
+
+Theo bài học, `.content` hữu ích khi cần truy cập các loại content blocks khác, bao gồm thinking blocks nếu model trả về chúng.
+
+</Step>
+
+</StepSlider>
