@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" role="img" aria-labelledby="title desc">
+  <title id="title">MCP architecture</title>
+  <desc id="desc">Your Agent talks to an MCP Server over the MCP Protocol. The MCP Server handles service-specific integration with external services such as Gmail, GitHub, and Database.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="900" height="620" fill="#222222"/>
+
+  <!-- arrows -->
+  <line x1="450" y1="120" x2="450" y2="175" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="310" x2="450" y2="365" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="475" x2="180" y2="520" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="475" x2="450" y2="520" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="475" x2="720" y2="520" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="225" y="40" width="450" height="80" rx="12" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="85" font-size="28">Your Agent</text>
+
+    <!-- side labels clear of the vertical arrow -->
+    <rect x="520" y="130" width="180" height="36" rx="8" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="610" y="148" font-size="15" font-weight="500" fill="#d5d5d5">MCP Protocol</text>
+
+    <rect x="225" y="175" width="450" height="135" rx="12" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="230" font-size="28">MCP Server</text>
+    <text x="450" y="270" font-size="16" font-weight="500" fill="#d5d5d5">Tools / Resources / Prompts</text>
+
+    <rect x="520" y="320" width="250" height="36" rx="8" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="645" y="338" font-size="13" font-weight="500" fill="#d5d5d5">Service-specific integration</text>
+
+    <rect x="225" y="365" width="450" height="110" rx="12" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="425" font-size="26">External Services</text>
+
+    <rect x="60" y="520" width="240" height="60" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="180" y="552" font-size="20">Gmail</text>
+
+    <rect x="330" y="520" width="240" height="60" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="552" font-size="20">GitHub</text>
+
+    <rect x="600" y="520" width="240" height="60" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="720" y="552" font-size="20">Database</text>
+  </g>
+</svg>

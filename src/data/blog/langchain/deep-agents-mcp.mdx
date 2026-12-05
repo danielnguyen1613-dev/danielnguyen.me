@@ -1,0 +1,393 @@
+---
+title: "MCP"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "MCP"
+  - "Python"
+date: "2026-12-24"
+thumbnailText: "Deep Agents"
+description: "Kết nối Deep Agents với MCP Server: MultiServerMCPClient, stdio, Streamable HTTP và custom MCP tools."
+---
+
+## 1. Giới thiệu
+
+Trong các bài học trước, chúng ta đã tìm hiểu cách xây dựng AI Agent với LangChain và Deep Agents, đồng thời mở rộng khả năng của Agent bằng Tools.
+
+Thông thường, một Tool được định nghĩa trực tiếp trong source code của Agent bằng decorator `@tool`.
+
+```python
+from langchain.tools import tool
+
+@tool
+def search_emails(query: str) -> str:
+    """Search emails by keyword."""
+    return f"Searching emails for: {query}"
+```
+
+Cách tiếp cận này hoạt động tốt, nhưng có một hạn chế: mỗi Agent muốn sử dụng một dịch vụ bên ngoài đều phải tự triển khai phần tích hợp tương ứng.
+
+Ví dụ:
+
+- Agent A cần kết nối Gmail.
+- Agent B cũng cần kết nối Gmail.
+- Agent C cần kết nối GitHub.
+
+Nếu mỗi Agent tự triển khai API integration, authentication và xử lý dữ liệu, chúng ta sẽ phải lặp lại khá nhiều code.
+
+**MCP (Model Context Protocol)** ra đời để giải quyết vấn đề này.
+
+MCP là một open protocol chuẩn hóa cách ứng dụng cung cấp Tools và Context cho LLM. Thay vì tích hợp trực tiếp từng dịch vụ vào Agent, chúng ta đưa phần tích hợp vào một chương trình độc lập gọi là MCP Server.
+
+![MCP architecture: Agent -> MCP Protocol -> MCP Server -> External Services](/images/blog/mcp-architecture.svg)
+
+Điểm quan trọng:
+
+- MCP Server chịu trách nhiệm xử lý logic đặc thù của từng dịch vụ.
+- Agent chỉ cần giao tiếp thông qua MCP Protocol.
+- Bất kỳ MCP-aware client nào cũng có thể kết nối với MCP Server tương thích.
+
+Nhờ đó, một MCP Server có thể được tái sử dụng bởi nhiều Agent hoặc ứng dụng AI khác nhau.
+
+## 2. MCP Server cung cấp ba primitives
+
+Một MCP Server có thể cung cấp ba loại primitives:
+
+| Primitive | Mô tả | Ví dụ |
+|---|---|---|
+| **Tools** | Function mà Agent gọi để thực hiện hành động | `search_emails`, `create_issue` |
+| **Resources** | Dữ liệu có cấu trúc để client đọc | files, records, configurations |
+| **Prompts** | Prompt templates tái sử dụng | reusable instruction templates |
+
+Trong bài này, chúng ta tập trung vào **Tools**.
+
+Resources và Prompts cũng thuộc MCP specification nhưng cần các client calls riêng, không được xử lý thông qua `get_tools()`.
+
+## 3. MCP Tools là BaseTool objects
+
+Đây là một trong những điểm quan trọng nhất khi tích hợp MCP với LangChain.
+
+LangChain sử dụng thư viện:
+
+```bash
+uv add langchain-mcp-adapters
+```
+
+`langchain-mcp-adapters` đóng vai trò adapter giữa MCP và LangChain. Nó chuyển MCP Tools thành đối tượng `BaseTool` mà LangChain Agent có thể sử dụng trực tiếp.
+
+![MCP Tools được adapter chuyển thành BaseTool, kết hợp với Local Tools trong Agent](/images/blog/mcp-tools-vs-local.svg)
+
+Đối với Agent, MCP Tools và Local Tools gần như không có sự khác biệt.
+Cả hai đều là Tools mà model có thể lựa chọn dựa trên description và input schema.
+
+Khi Tool được gọi:
+
+1. Model quyết định gọi Tool.
+2. Tool thực thi thông qua MCP Server.
+3. Kết quả trả về Agent.
+4. Kết quả được thêm vào conversation history dưới dạng `ToolMessage`.
+5. Model tiếp tục quyết định bước tiếp theo.
+
+Điều này nghĩa là chúng ta có thể kết hợp Local Tools và MCP Tools trong cùng một Agent.
+
+## 4. Kết nối MCP Server với Deep Agents
+
+Để kết nối MCP Server với Deep Agents, chúng ta sử dụng `MultiServerMCPClient`.
+
+<StepSlider>
+
+<Step>
+
+**Cài dependencies**
+
+```bash
+uv add deepagents langchain-mcp-adapters
+uv add "mcp[cli]"
+```
+
+</Step>
+
+<Step>
+
+**Khởi tạo MCP Client**
+
+Ví dụ kết nối đến LangChain Documentation MCP Server:
+
+```python
+from langchain_mcp_adapters.client import MultiServerMCPClient
+
+client = MultiServerMCPClient({
+    "docs-langchain": {
+        "transport": "streamable_http",
+        "url": "https://docs.langchain.com/mcp",
+    }
+})
+
+tools = await client.get_tools()
+```
+
+| Thành phần | Ý nghĩa |
+|---|---|
+| `MultiServerMCPClient` | Quản lý kết nối đến nhiều MCP Server |
+| `docs-langchain` | Tên định danh của server |
+| `transport` | Phương thức giao tiếp |
+| `url` | Địa chỉ MCP Server |
+| `get_tools()` | Lấy danh sách Tools từ server |
+
+`get_tools()` dùng async/await vì cần giao tiếp với chương trình hoặc server bên ngoài.
+
+</Step>
+
+<Step>
+
+**Truyền MCP Tools vào Deep Agent**
+
+```python
+from deepagents import create_deep_agent
+from langchain_mcp_adapters.client import MultiServerMCPClient
+
+async def main():
+    client = MultiServerMCPClient({
+        "docs-langchain": {
+            "transport": "streamable_http",
+            "url": "https://docs.langchain.com/mcp",
+        }
+    })
+
+    tools = await client.get_tools()
+
+    agent = create_deep_agent(
+        model=model,
+        tools=tools,
+    )
+
+    result = await agent.ainvoke({
+        "messages": [
+            {
+                "role": "user",
+                "content": "Search LangChain documentation about Deep Agents.",
+            }
+        ]
+    })
+
+    print(result["messages"][-1].text)
+```
+
+Không cần tự viết API integration. Agent chỉ cần biết Tool nào có sẵn và cách sử dụng chúng.
+
+</Step>
+
+</StepSlider>
+
+## 5. Tự xây dựng MCP Server
+
+<StepSlider>
+
+<Step>
+
+**Tạo MCP Server**
+
+Sử dụng `FastMCP`:
+
+```python
+# m1.6_dice_server.py
+import random
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("dice", log_level="WARNING")
+
+@mcp.tool()
+def roll_dice(sides: int = 6) -> int:
+    """
+    Roll a die with the given number of sides
+    and return the result.
+    """
+    return random.randint(1, sides)
+
+if __name__ == "__main__":
+    mcp.run()
+```
+
+- `FastMCP("dice")`: Khởi tạo MCP Server.
+- `@mcp.tool()`: Đăng ký function thành MCP Tool.
+- `mcp.run()`: Khởi chạy server và chờ client kết nối.
+
+Function body gần như không đổi so với Local Tool. Sự khác biệt nằm ở cách expose function ra ngoài.
+
+</Step>
+
+<Step>
+
+**Kết nối Deep Agents đến local MCP Server**
+
+```python
+# m1.6_agent_local_mcp.py
+import asyncio
+import sys
+from pathlib import Path
+
+from deepagents import create_deep_agent
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from models import model
+
+SERVER = Path(__file__).parent / "m1.6_dice_server.py"
+
+async def main():
+    client = MultiServerMCPClient({
+        "dice": {
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": [str(SERVER)],
+        }
+    })
+
+    tools = await client.get_tools()
+    print("Tools from server:", [t.name for t in tools])
+
+    agent = create_deep_agent(
+        model=model,
+        tools=tools,
+    )
+
+    result = await agent.ainvoke({
+        "messages": [
+            {
+                "role": "user",
+                "content": "Roll a 20-sided die for me.",
+            }
+        ]
+    })
+
+    print(f"Final answer: {result['messages'][-1].text}")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+</Step>
+
+<Step>
+
+**Chạy ứng dụng**
+
+```bash
+cd python
+uv run ./m1/m1.6_agent_local_mcp.py
+```
+
+Output minh họa:
+
+```text
+Tools from server: ['roll_dice']
+Final answer: You rolled a 17 on a 20-sided die!
+```
+
+Thay vì định nghĩa `roll_dice()` trong Agent, chúng ta đã tách nó thành MCP Server độc lập. Agent chỉ cần kết nối và lấy Tools từ server.
+
+</Step>
+
+</StepSlider>
+
+## 6. MCP Transport
+
+Transport là lớp truyền tải messages giữa Agent và MCP Server.
+
+Trong bài này, chúng ta tập trung vào ba loại:
+
+- `stdio`
+- `streamable_http`
+- `sse` (legacy)
+
+![stdio vs Streamable HTTP: local subprocess đối lập với remote HTTP](/images/blog/mcp-stdio-vs-http.svg)
+
+### 6.1. stdio - Local communication
+
+`stdio` là Standard Input / Output: giao tiếp giữa hai process trên cùng máy.
+
+```text
+Deep Agents
+    |
+    | stdin: Tool Call
+    v
+MCP Server (Subprocess)
+    |
+    | stdout: Tool Result
+    v
+Deep Agents
+```
+
+Agent khởi chạy MCP Server như subprocess. Hai process trao đổi qua stdin/stdout, không cần Internet.
+
+```python
+client = MultiServerMCPClient({
+    "dice": {
+        "transport": "stdio",
+        "command": sys.executable,
+        "args": ["m1.6_dice_server.py"],
+    }
+})
+```
+
+| Property | Ý nghĩa |
+|---|---|
+| `transport` | Sử dụng stdio |
+| `command` | Executable để chạy server |
+| `args` | Arguments truyền vào command |
+
+**Khi nào nên dùng stdio?**
+
+- MCP Server chạy local.
+- Tools phục vụ riêng một project.
+- Không cần deploy server lên Internet.
+- Muốn đóng gói MCP Server cùng ứng dụng.
+
+Lưu ý: Client sẽ chạy command được cấu hình. Chỉ kết nối đến MCP Server và command mà bạn tin tưởng.
+
+### 6.2. Streamable HTTP - Remote communication
+
+Streamable HTTP cho phép Agent kết nối MCP Server trên máy chủ từ xa.
+
+```python
+client = MultiServerMCPClient({
+    "docs-langchain": {
+        "transport": "streamable_http",
+        "url": "https://docs.langchain.com/mcp",
+    }
+})
+```
+
+Một Tool Call tương ứng một HTTP request đến remote MCP Server.
+
+Mặc định, `MultiServerMCPClient` tạo session mới cho mỗi Tool Call và đóng khi nhận response. Nếu server cần giữ trạng thái giữa các lần gọi, dùng `client.session()` để giữ persistent connection.
+
+**Khi nào nên dùng Streamable HTTP?**
+
+- MCP Server deploy trên cloud.
+- Nhiều Agent dùng chung một MCP Server.
+- Muốn tách Agent và Service Integration.
+- Cần truy cập dịch vụ từ xa.
+
+## 7. Authorization
+
+Không phải MCP Server nào cũng công khai. Một số server yêu cầu đăng nhập trước khi dùng Tools.
+
+Ví dụ GitHub MCP Server có thể yêu cầu OAuth.
+
+Trong LangChain, truyền `auth` vào cấu hình:
+
+```python
+client = MultiServerMCPClient({
+    "github": {
+        "transport": "streamable_http",
+        "url": MCP_URL,
+        "auth": auth_provider,
+    }
+})
+```
+
+- `url`: Địa chỉ MCP Server.
+- `transport`: Phương thức kết nối.
+- `auth`: Authentication provider.
+
+Auth provider lấy credentials và đính kèm thông tin xác thực. Ở cấp Agent, cách gọi Tools không đổi chỉ vì server yêu cầu Authorization.
