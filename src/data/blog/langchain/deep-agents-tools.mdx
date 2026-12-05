@@ -1,0 +1,283 @@
+---
+title: "Tools"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Tools"
+  - "Python"
+date: "2026-12-23"
+thumbnailText: "Deep Agents"
+description: "Built-in tools, custom @tool, tool calling loop và parallel tool calls trong Deep Agents."
+---
+
+## 1. Giới thiệu
+
+Một LLM thông thường chủ yếu hoạt động bằng cách tiếp nhận input và sinh ra output. Tuy nhiên, trong các ứng dụng AI Agent thực tế, chỉ có khả năng hiểu và sinh văn bản là chưa đủ.
+
+Agent cần có khả năng tương tác với thế giới bên ngoài:
+
+- Tìm kiếm thông tin trên Internet.
+- Truy vấn database.
+- Đọc và ghi file.
+- Gọi external APIs.
+- Thực thi các lệnh hệ thống.
+- Gửi email hoặc tạo tickets.
+- Ủy quyền công việc cho các sub-agents.
+
+Đây chính là vai trò của **Tools**.
+
+> Tools are functions you give an agent so it can act.
+
+Tools là các function mà developer cung cấp cho Agent. LLM quyết định khi nào cần sử dụng tool và cần truyền những arguments nào. Agent runtime chịu trách nhiệm thực thi function và trả kết quả lại cho LLM.
+
+Trong Deep Agents, Tools là một trong những thành phần quan trọng giúp chuyển một LLM từ hệ thống chỉ sinh nội dung thành một Agent có khả năng thực hiện công việc.
+
+## 2. Built-in Tools trong Deep Agents
+
+Một điểm đáng chú ý là Deep Agents đã tích hợp sẵn một bộ Tools cơ bản. Developer không cần tự triển khai những chức năng này từ đầu.
+
+Các tools được SDK tự động cung cấp cho Agent:
+
+| Tool | Description |
+|---|---|
+| `ls` | Liệt kê files và directories |
+| `read_file` | Đọc nội dung file |
+| `write_file` | Tạo và ghi nội dung file |
+| `edit_file` | Chỉnh sửa nội dung file |
+| `delete` | Xóa file hoặc directory |
+| `glob` | Tìm kiếm file theo pattern |
+| `grep` | Tìm kiếm nội dung bên trong files |
+| `execute` | Thực thi shell commands |
+| `task` | Delegate công việc cho sub-agent |
+
+### Filesystem Tools
+
+Filesystem Tools cho phép Agent quản lý các file trong working directory.
+
+Ví dụ:
+
+- Đọc source code của một project.
+- Tìm kiếm component theo tên.
+- Chỉnh sửa một file Python.
+- Tạo documentation.
+- Xóa những file không còn cần thiết.
+
+Một số ví dụ:
+
+```python
+# List files
+ls
+
+# Read file
+read_file("src/main.py")
+
+# Search files
+glob("**/*.py")
+
+# Search content
+grep("create_agent")
+
+# Write file
+write_file("README.md", content)
+
+# Edit file
+edit_file("src/main.py", ...)
+
+# Execute command
+execute("python main.py")
+```
+
+Lưu ý: `execute` yêu cầu có sandbox backend.
+
+**Important:** Tool `delete` có tính chất irreversible và recursive. Nếu xóa một directory, toàn bộ nội dung bên trong cũng sẽ bị xóa.
+
+Vì vậy, cần giới hạn working directory phù hợp để tránh Agent xóa nhầm dữ liệu quan trọng.
+
+## 3. Custom Tools: Mở rộng Agent
+
+Ngoài các Built-in Tools, developer có thể tự định nghĩa những tools phục vụ business logic của ứng dụng.
+
+Ví dụ:
+
+- `get_stock_price`: Lấy giá cổ phiếu.
+- `search_web`: Tìm kiếm thông tin trên Internet.
+- `read_sql`: Truy vấn database.
+- `create_order`: Tạo đơn hàng.
+- `send_email`: Gửi email.
+- `get_weather`: Lấy thông tin thời tiết.
+
+Trong LangChain, cách tiêu chuẩn để định nghĩa một tool là sử dụng decorator `@tool` từ `langchain_core.tools`.
+
+### 3.1. Cấu trúc của một Tool
+
+Một tool thường bao gồm ba thành phần quan trọng:
+
+1. **Tool name:** Tên function, dùng để nhận diện tool.
+2. **Arguments schema:** Được suy ra từ function parameters và type annotations.
+3. **Description:** Docstring mô tả chức năng và thời điểm nên sử dụng tool.
+
+Ví dụ:
+
+```python
+from langchain_core.tools import tool
+
+@tool
+def get_stock_price(ticker: str) -> str:
+    """Return the latest closing price for a stock ticker symbol."""
+    ...
+```
+
+**Description là một trong những yếu tố quan trọng nhất.**
+
+LLM sử dụng description kết hợp với tool name và argument schema để quyết định nên sử dụng tool nào.
+
+Ví dụ, một description tốt:
+
+```python
+@tool
+def read_sql(query: str) -> str:
+    """Execute a read-only SQL query against the application database
+    and return the resulting rows."""
+    ...
+```
+
+Description cần cụ thể, rõ ràng và mô tả đúng phạm vi hoạt động của tool.
+
+### 3.2. Giá trị trả về của Tool
+
+Tool có thể trả về string hoặc dữ liệu có thể JSON-serialize.
+
+Ví dụ:
+
+```python
+@tool
+def get_user(user_id: int) -> dict:
+    """Get user information by user ID."""
+
+    return {
+        "id": user_id,
+        "name": "John",
+        "email": "john@example.com"
+    }
+```
+
+Kết quả được chuyển về Agent dưới dạng tool result và trở thành context để LLM tiếp tục xử lý.
+
+### 3.3. Ví dụ: Tạo Agent kèm Tools
+
+Dưới đây là ví dụ tối thiểu: định nghĩa custom tool, gắn vào Deep Agent, rồi invoke.
+
+<StepSlider>
+
+<Step>
+
+**Định nghĩa tool**
+
+```python
+import random
+from langchain_core.tools import tool
+
+@tool
+def roll_dice(sides: int = 6) -> int:
+    """Roll a die with the given number of sides and return the result."""
+    return random.randint(1, sides)
+```
+
+</Step>
+
+<Step>
+
+**Tạo Deep Agent với tools**
+
+Truyền custom tools vào `tools=`. SDK sẽ **merge** chúng với built-in tools (`ls`, `read_file`, ...).
+
+```python
+from deepagents import create_deep_agent
+from models import model
+
+agent = create_deep_agent(
+    model=model,
+    tools=[roll_dice],
+)
+```
+
+Agent lúc này có cả built-in tools và `roll_dice`.
+
+</Step>
+
+<Step>
+
+**Invoke agent**
+
+```python
+result = agent.invoke({
+    "messages": [
+        {
+            "role": "user",
+            "content": "Roll a 20-sided die for me.",
+        }
+    ]
+})
+```
+
+LLM quyết định gọi `roll_dice(sides=20)`. Runtime thực thi function và trả kết quả về cho LLM.
+
+</Step>
+
+<Step>
+
+**Xem quá trình thực thi**
+
+```python
+for message in result["messages"]:
+    for call in getattr(message, "tool_calls", None) or []:
+        print(f"Model asked for: {call['name']}({call['args']})")
+
+    if message.type == "tool":
+        print(f"Tool returned: {message.content}")
+
+print(f"Final answer: {result['messages'][-1].text}")
+```
+
+Output ví dụ:
+
+```text
+Model asked for: roll_dice({'sides': 20})
+Tool returned: 14
+Final answer: You rolled a 14 on a 20-sided die!
+```
+
+Ba giai đoạn: model gọi tool → runtime thực thi → model dùng kết quả để trả lời.
+
+</Step>
+
+</StepSlider>
+
+## 4. Parallel Tool Calls
+
+`tool_calls` là một list vì model có thể yêu cầu thực thi nhiều tools trong cùng một lượt.
+
+Nếu các tool calls không phụ thuộc vào kết quả của nhau, Tools runner có thể thực thi chúng song song thay vì tuần tự.
+
+### Sequential và Parallel
+
+Giả sử Agent nhận câu hỏi:
+
+"Which genres have the most tracks, and which employee has handled the most invoices?"
+
+Để trả lời, Agent cần hai thông tin:
+
+- Thể loại nhạc có nhiều tracks nhất.
+- Employee xử lý nhiều invoices nhất.
+
+Agent có thể gọi hai tools:
+
+```python
+search_genres()
+search_employees()
+```
+
+![Sequential vs Parallel: tuần tự search_genres rồi search_employees; song song chạy hai tools rồi Combine Results](/images/blog/parallel-tool-calls.svg)
+
+Hai tools không có dependency nên có thể chạy đồng thời.
