@@ -1,0 +1,275 @@
+---
+title: "Messages, Threads & Checkpointers"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Messages"
+  - "Checkpointers"
+  - "Python"
+date: "2026-12-25"
+thumbnailText: "Deep Agents"
+description: "Messages, thread_id, Checkpointer, Store và Time Travel để duy trì trạng thái hội thoại trong Deep Agents."
+---
+
+## 1. Giới thiệu
+
+Khi xây dựng AI Agent với LangChain Deep Agents, một trong những vấn đề quan trọng là làm thế nào để Agent duy trì trạng thái hội thoại qua nhiều lần gọi model (`invoke()`).
+
+Một Agent không chỉ thực hiện một lần gọi LLM rồi trả về kết quả. Trong thực tế, Agent có thể:
+
+- Nhận nhiều câu hỏi liên tiếp từ người dùng.
+- Ghi nhớ nội dung các lượt hội thoại trước.
+- Tiếp tục công việc từ trạng thái đã lưu.
+- Khôi phục trạng thái tại một thời điểm trước đó.
+- Thử lại một nhánh xử lý khác mà không mất lịch sử ban đầu.
+
+Để hiểu cách Deep Agents quản lý những hoạt động này, chúng ta cần nắm vững ba khái niệm:
+
+1. **Messages** – Các thông điệp trong hội thoại.
+2. **Threads** – Định danh một cuộc hội thoại.
+3. **Checkpointers** – Cơ chế lưu và khôi phục trạng thái.
+
+Ngoài ra, LangGraph còn hỗ trợ **Time Travel**, cho phép quay lại checkpoint trước đó và tiếp tục thực thi từ trạng thái cũ.
+
+## 2. Messages – Conversation History
+
+Messages là những thông điệp được truyền vào và trả về từ Agent.
+
+Khi gọi Agent, chúng ta truyền vào một danh sách messages:
+
+```python
+result = agent.invoke({
+    "messages": [
+        {
+            "role": "user",
+            "content": "What is an LLM?"
+        }
+    ]
+})
+
+print(result["messages"][-1].text)
+```
+
+Danh sách `messages` chính là conversation history mà model sử dụng để hiểu ngữ cảnh hội thoại.
+
+### Các loại Message
+
+Trong LangChain, có ba loại message phổ biến:
+
+| Message | Vai trò |
+|---|---|
+| `HumanMessage` | Nội dung do người dùng gửi |
+| `AIMessage` | Phản hồi từ AI, có thể chứa tool calls |
+| `ToolMessage` | Kết quả trả về sau khi thực thi tool |
+
+Ví dụ một chu trình Agent sử dụng tool:
+
+![Message loop: HumanMessage -> AIMessage (tool_calls) -> Tool Execution -> ToolMessage -> AIMessage final](/images/blog/message-tool-loop.svg)
+
+Điểm quan trọng: Agent không chỉ lưu câu trả lời cuối cùng mà còn có thể lưu toàn bộ quá trình tương tác với tools.
+
+### Message History qua nhiều lượt
+
+```python
+messages = [
+    {"role": "user", "content": "What is an LLM?"},
+    {"role": "assistant", "content": "An LLM is..."},
+    {"role": "user", "content": "Give me an example."},
+]
+```
+
+Khi gửi danh sách này vào Agent, model có thể hiểu câu hỏi thứ hai dựa trên nội dung trước đó.
+
+**Lưu ý:** Messages là dữ liệu hội thoại. Bản thân danh sách messages không tự động đảm bảo lịch sử được lưu lại giữa các lần gọi `invoke()`.
+Để làm được điều đó, chúng ta cần Threads và Checkpointers.
+
+## 3. Threads – Managing Conversations
+
+**Thread** đại diện cho một cuộc hội thoại hoặc một luồng thực thi có trạng thái riêng.
+
+Mỗi thread được xác định thông qua `thread_id`.
+
+```python
+from langchain_core.runnables import RunnableConfig
+
+config: RunnableConfig = {
+    "configurable": {
+        "thread_id": "user-123"
+    }
+}
+```
+
+Gọi Agent hai lần với cùng `thread_id`:
+
+```python
+agent.invoke(
+    {
+        "messages": [
+            {
+                "role": "user",
+                "content": "Remember my favorite color is blue."
+            }
+        ]
+    },
+    config=config
+)
+
+agent.invoke(
+    {
+        "messages": [
+            {
+                "role": "user",
+                "content": "What is my favorite color?"
+            }
+        ]
+    },
+    config=config
+)
+```
+
+Ở lần gọi thứ hai, Agent có thể trả lời `blue` vì nó tiếp tục từ lịch sử đã lưu trong cùng thread.
+
+### Same Thread vs Different Thread
+
+![Mỗi thread_id có conversation state riêng](/images/blog/memory-thread-id.svg)
+
+Hai thread có lịch sử độc lập, không tự động chia sẻ conversation history.
+
+Quy tắc:
+
+- Same `thread_id` → Tiếp tục cùng một conversation.
+- Different `thread_id` → Tạo một conversation độc lập.
+
+## 4. Checkpointers – Persisting Agent State
+
+Đây là thành phần quan trọng nhất để Agent duy trì trạng thái qua nhiều lần gọi.
+**Checkpointer là cơ chế lưu và khôi phục state của từng thread.**
+
+Nếu `thread_id` là địa chỉ xác định một cuộc hội thoại thì Checkpointer chính là hệ thống lưu trữ trạng thái tại địa chỉ đó.
+
+### Sử dụng MemorySaver
+
+Trong development, có thể dùng `MemorySaver()`:
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    model=model,
+    checkpointer=MemorySaver()
+)
+```
+
+Sau khi cấu hình Checkpointer, mỗi lần Agent thực thi, LangGraph có thể lưu checkpoint của thread.
+Lần gọi tiếp theo với cùng `thread_id`, Agent sẽ khôi phục state đã lưu.
+
+### MemorySaver có giới hạn gì?
+
+`MemorySaver()` lưu dữ liệu trong bộ nhớ của Python process.
+
+Điều này nghĩa là:
+
+- Restart server → Mất dữ liệu checkpoint.
+- Chạy nhiều server instances → Không tự động chia sẻ checkpoint.
+- Phù hợp cho local development và demo.
+- Không phù hợp làm persistence layer cho production.
+
+### Production Checkpointers
+
+| Checkpointer | Đặc điểm |
+|---|---|
+| `MemorySaver` | Lưu trong RAM, phù hợp development |
+| `PostgresSaver` | Lưu checkpoint trong PostgreSQL |
+| Redis-backed checkpointer | Sử dụng Redis làm backend lưu trữ |
+| LangSmith Agent Server | Managed persistence |
+
+Ví dụ PostgreSQL:
+
+```python
+from langgraph.checkpoint.postgres import PostgresSaver
+
+DB_URI = "postgresql://user:password@localhost:5432/agents"
+
+with PostgresSaver.from_conn_string(DB_URI) as checkpointer:
+    checkpointer.setup()
+
+    agent = create_deep_agent(
+        model=model,
+        checkpointer=checkpointer
+    )
+```
+
+*Lưu ý: Đây là ví dụ cấu hình minh họa; khi triển khai cần quản lý vòng đời connection và checkpointer phù hợp với ứng dụng.*
+
+Điểm hay: không cần thay đổi cách truyền `thread_id` khi chuyển từ development sang production. Chỉ cần thay implementation của Checkpointer.
+
+## 5. Time Travel – Replaying Previous Checkpoints
+
+Checkpointer không chỉ lưu trạng thái mới nhất mà còn lưu các checkpoint được tạo trong quá trình thực thi.
+
+Chúng ta có thể xem lại lịch sử và tiếp tục thực thi từ một checkpoint cũ.
+
+### Lấy lịch sử checkpoint
+
+```python
+history = list(
+    agent.get_state_history(thread_config)
+)
+```
+
+Kết quả là danh sách snapshot của thread, từ mới nhất đến cũ nhất.
+
+![Thread History: Checkpoint 4 Latest Bangkok -> 3 Reykjavik -> 2 Taipei -> 1 Paris](/images/blog/time-travel-checkpoints.svg)
+
+### Resume từ checkpoint cũ
+
+```python
+older_snapshot = history[1]
+
+agent.invoke(
+    {
+        "messages": [
+            {
+                "role": "user",
+                "content": "Actually, make it green."
+            }
+        ]
+    },
+    config=older_snapshot.config
+)
+```
+
+- `history[1]` lấy snapshot trước đó.
+- `older_snapshot.config` chứa `thread_id` và `checkpoint_id`.
+- Agent tiếp tục từ trạng thái tại checkpoint đó.
+- Những checkpoint mới hơn vẫn được giữ lại.
+
+### Time Travel hoạt động như thế nào?
+
+Ví dụ người dùng đã:
+
+1. Hỏi thời tiết Paris.
+2. Hỏi thời tiết Taipei.
+3. Hỏi thời tiết Reykjavik.
+4. Hỏi thời tiết Bangkok.
+
+Sau đó quay về checkpoint thứ hai và hỏi:
+
+"Which cities have I asked about the weather for?"
+
+Agent chỉ thấy lịch sử đến thời điểm checkpoint được chọn.
+
+Kết quả sẽ gồm Paris và Taipei, không gồm Reykjavik và Bangkok.
+
+### Khi nào Time Travel hữu ích?
+
+- **Debugging:** Kiểm tra state tại một thời điểm cụ thể.
+- **Retry:** Thử lại một bước xử lý bị lỗi.
+- **Correction:** Sửa một quyết định trước đó.
+- **Branching:** Thử hướng xử lý khác từ cùng trạng thái ban đầu.
+- **Human-in-the-loop:** Cho phép người dùng xem lại và điều chỉnh trước khi tiếp tục.
+
+Lưu ý: Time Travel không đơn giản là xóa các message mới hơn. Nó tạo nhánh thực thi mới từ checkpoint cũ, trong khi lịch sử checkpoint trước đó vẫn được giữ lại.
+

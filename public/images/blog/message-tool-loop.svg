@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" role="img" aria-labelledby="title desc">
+  <title id="title">Message tool loop</title>
+  <desc id="desc">HumanMessage leads to AIMessage with tool_calls, then Tool Execution, ToolMessage, and a final AIMessage response.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="900" height="620" fill="#222222"/>
+
+  <line x1="450" y1="105" x2="450" y2="140" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="225" x2="450" y2="260" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="345" x2="450" y2="380" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="465" x2="450" y2="500" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="225" y="40" width="450" height="65" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="75" font-size="22">HumanMessage</text>
+
+    <rect x="225" y="140" width="450" height="85" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="175" font-size="22">AIMessage</text>
+    <text x="450" y="205" font-size="15" font-weight="500" fill="#d5d5d5">tool_calls</text>
+
+    <rect x="225" y="260" width="450" height="85" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="305" font-size="22">Tool Execution</text>
+
+    <rect x="225" y="380" width="450" height="85" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="415" font-size="22">ToolMessage</text>
+    <text x="450" y="445" font-size="15" font-weight="500" fill="#d5d5d5">tool result</text>
+
+    <rect x="225" y="500" width="450" height="85" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="535" font-size="22">AIMessage</text>
+    <text x="450" y="565" font-size="15" font-weight="500" fill="#d5d5d5">final response</text>
+  </g>
+</svg>
