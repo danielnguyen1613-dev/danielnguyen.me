@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
+  <title id="title">Skills Progressive Disclosure</title>
+  <desc id="desc">Discovery loads skill name and description into the system prompt. Activation reads full SKILL.md. Execution uses tools and scripts.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="520" fill="#222222"/>
+
+  <line x1="285" y1="200" x2="340" y2="200" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="630" y1="200" x2="685" y2="200" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="42" font-size="20">Progressive Disclosure</text>
+    <text x="500" y="72" font-size="14" font-weight="500" fill="#d5d5d5">Load only what the Agent needs, when it needs it</text>
+
+    <rect x="40" y="110" width="245" height="280" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="162" y="150" font-size="18" fill="#e96a45">1. Discovery</text>
+    <text x="162" y="190" font-size="14" font-weight="500" fill="#d5d5d5">SDK reads metadata</text>
+    <text x="162" y="225" font-size="14" font-weight="500" fill="#d5d5d5">name + description</text>
+    <text x="162" y="270" font-size="13" font-weight="500" fill="#888888">Injected into</text>
+    <text x="162" y="298" font-size="13" font-weight="500" fill="#888888">system prompt</text>
+    <text x="162" y="345" font-size="13" font-weight="500" fill="#d5d5d5">No model tool call</text>
+
+    <rect x="340" y="110" width="290" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="485" y="150" font-size="18">2. Activation</text>
+    <text x="485" y="190" font-size="14" font-weight="500" fill="#d5d5d5">Match user request</text>
+    <text x="485" y="225" font-size="14" font-weight="500" fill="#d5d5d5">to skill description</text>
+    <rect x="370" y="255" width="230" height="70" rx="8" fill="#222222" stroke="#e96a45" stroke-width="1.5"/>
+    <text x="485" y="285" font-size="13" fill="#e96a45">read_file(SKILL.md)</text>
+    <text x="485" y="310" font-size="12" font-weight="500" fill="#d5d5d5">Load full instructions</text>
+    <text x="485" y="360" font-size="13" font-weight="500" fill="#d5d5d5">Agent decides when</text>
+
+    <rect x="685" y="110" width="275" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="822" y="150" font-size="18">3. Execution</text>
+    <text x="822" y="190" font-size="14" font-weight="500" fill="#d5d5d5">Follow workflow</text>
+    <text x="822" y="230" font-size="13" font-weight="500" fill="#d5d5d5">Call tools</text>
+    <text x="822" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Run scripts</text>
+    <text x="822" y="290" font-size="13" font-weight="500" fill="#d5d5d5">Read references</text>
+    <text x="822" y="345" font-size="13" font-weight="500" fill="#d5d5d5">Return final response</text>
+
+    <rect x="40" y="430" width="920" height="60" rx="10" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="500" y="466" font-size="15" font-weight="500" fill="#d5d5d5">Context stays lean: metadata first, instructions on demand</text>
+  </g>
+</svg>

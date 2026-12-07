@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">Skill Directory Structure</title>
+  <desc id="desc">Each skill lives in its own folder with SKILL.md plus optional references and scripts.</desc>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Skill Directory Structure</text>
+
+    <rect x="60" y="70" width="880" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="107" font-size="18">agent-files / skills</text>
+
+    <rect x="60" y="160" width="280" height="220" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="200" y="200" font-size="16" fill="#e96a45">code-review/</text>
+    <text x="200" y="245" font-size="14" font-weight="500" fill="#d5d5d5">SKILL.md</text>
+    <text x="200" y="280" font-size="14" font-weight="500" fill="#d5d5d5">references/</text>
+    <text x="200" y="315" font-size="13" font-weight="500" fill="#888888">coding-guidelines.md</text>
+
+    <rect x="360" y="160" width="280" height="220" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="200" font-size="16" fill="#e96a45">debug-nextjs/</text>
+    <text x="500" y="245" font-size="14" font-weight="500" fill="#d5d5d5">SKILL.md</text>
+    <text x="500" y="280" font-size="14" font-weight="500" fill="#d5d5d5">scripts/</text>
+    <text x="500" y="315" font-size="13" font-weight="500" fill="#888888">analyze-build.py</text>
+
+    <rect x="660" y="160" width="280" height="220" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="800" y="200" font-size="16" fill="#e96a45">generate-tests/</text>
+    <text x="800" y="245" font-size="14" font-weight="500" fill="#d5d5d5">SKILL.md</text>
+    <text x="800" y="290" font-size="13" font-weight="500" fill="#888888">Minimal skill</text>
+    <text x="800" y="320" font-size="13" font-weight="500" fill="#888888">instructions only</text>
+  </g>
+</svg>

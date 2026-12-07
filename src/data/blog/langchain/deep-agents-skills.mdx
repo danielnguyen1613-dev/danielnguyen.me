@@ -1,0 +1,400 @@
+---
+title: "Skills"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Skills"
+  - "Python"
+date: "2026-12-29"
+thumbnailText: "Deep Agents"
+description: "Skills và Progressive Disclosure trong Deep Agents: SKILL.md, discovery, activation và reusable agent instructions."
+---
+
+## Introduction
+
+Khi Agent phải xử lý nhiều nghiệp vụ, system prompt dễ phình to.
+
+Mỗi nghiệp vụ thêm một khối hướng dẫn: review code, debug Next.js, audit bảo mật, generate tests, migrate database. Nếu nhét tất cả vào prompt ngay từ đầu, context window bị chiếm chỗ, chi phí token tăng, và model phải mang theo hướng dẫn không liên quan đến request hiện tại.
+
+**Skills** giải quyết vấn đề này trong Deep Agents.
+
+Một Skill là một thư mục chứa `SKILL.md` — metadata ngắn cộng với instructions cho một loại công việc cụ thể. Skills tuân theo [Agent Skills Open Standard](https://agentskills.io/specification), nên có thể chia sẻ và tái sử dụng giữa nhiều Agent.
+
+Thay vì load toàn bộ hướng dẫn ngay, Deep Agents dùng **Progressive Disclosure**: chỉ đưa tên và mô tả Skill vào prompt; nội dung chi tiết chỉ được đọc khi Agent thực sự cần.
+
+## 1. What is a Skill?
+
+Một Skill là tập hợp các hướng dẫn nghiệp vụ mà Agent có thể đọc và sử dụng khi xử lý một yêu cầu phù hợp.
+
+Ví dụ, một coding Agent có thể có các Skills sau:
+
+| Skill | Responsibility |
+|---|---|
+| `code-review` | Review source code |
+| `debug-nextjs` | Debug Next.js applications |
+| `security-audit` | Analyze security vulnerabilities |
+| `generate-tests` | Generate unit and integration tests |
+| `database-migration` | Handle database migrations |
+
+Skill không trực tiếp thực hiện hành động. Nó hướng dẫn Agent cách sử dụng những tools và capabilities mà Agent đã được cung cấp.
+
+### Skills vs Tools
+
+Hai khái niệm này có vai trò khác nhau:
+
+| Aspect | Skill | Tool |
+|---|---|---|
+| Purpose | Provide instructions | Execute actions |
+| Format | Markdown files | Functions |
+| Execution | Read by Agent | Called by Agent |
+| Example | How to review code | Read a file |
+| Responsibility | Define workflow | Perform operations |
+
+Ví dụ:
+
+- Skill `code-review` hướng dẫn Agent kiểm tra code theo coding conventions.
+- Tool `read_file` đọc source code.
+- Tool `write_file` chỉnh sửa source code.
+- Tool `execute` chạy tests.
+
+Skill định nghĩa quy trình; Tools cung cấp khả năng thực thi quy trình đó.
+
+## 2. Skill Directory Structure
+
+Mỗi Skill nằm trong một thư mục riêng và phải có file `SKILL.md`.
+
+![Mỗi Skill là một thư mục với SKILL.md, references và scripts tùy chọn](/images/blog/skills-directory.svg)
+
+Một Skill có thể chứa:
+
+- `SKILL.md` — Metadata và instructions
+- `references/` — Tài liệu tham khảo bổ sung
+- `scripts/` — Scripts hỗ trợ thực thi
+- Các resources khác cần thiết cho workflow
+
+### 2.1. SKILL.md Anatomy
+
+File `SKILL.md` gồm hai phần:
+
+1. YAML Frontmatter — Khai báo metadata
+2. Markdown Body — Instructions chi tiết
+
+```markdown
+---
+name: debug-nextjs
+description: Use when debugging Next.js applications,
+including hydration errors, routing issues, and build failures.
+---
+
+# Debug Next.js
+
+## Workflow
+
+1. Analyze the error message.
+2. Inspect relevant source files.
+3. Identify the root cause.
+4. Implement a fix.
+5. Run tests to verify the solution.
+6. Summarize the changes.
+```
+
+### 2.2. Supported Frontmatter Fields
+
+| Field | Required | Description |
+|---|---|---|
+| `name` | Yes | Skill identifier |
+| `description` | Yes | Describes when the Skill should be used |
+| `allowed-tools` | No | Space-separated list of permitted tool names |
+| `compatibility` | No | Environment or version requirements |
+| `metadata` | No | Additional key-value metadata |
+
+Một số quy tắc quan trọng:
+
+- `name` phải dùng lowercase, alphanumeric và hyphens
+- Tên thư mục nên trùng với `name` trong frontmatter
+- `description` cần ngắn gọn và mô tả rõ điều kiện sử dụng Skill
+- Nếu thiếu `name` hoặc `description`, Deep Agents bỏ qua Skill và ghi warning
+
+**Best practice:** Description nên trả lời "When should this skill be used?" thay vì mô tả toàn bộ quy trình bên trong Skill.
+
+## 3. Progressive Disclosure
+
+Progressive Disclosure là cơ chế quan trọng nhất trong kiến trúc Skills.
+
+Thay vì load toàn bộ nội dung của tất cả Skills vào context, Deep Agents chia quá trình thành ba giai đoạn.
+
+![Progressive Disclosure: Discovery metadata, Activation đọc SKILL.md, Execution dùng tools](/images/blog/skills-progressive-disclosure.svg)
+
+<StepSlider>
+
+<Step>
+
+**Discovery**
+
+Khi một thread bắt đầu chạy, `SkillsMiddleware` đọc các file `SKILL.md` thông qua Backend.
+
+Ở giai đoạn này, SDK chỉ lấy hai trường:
+
+- `name`
+- `description`
+
+Sau đó, thông tin được thêm vào system prompt:
+
+```text
+## Skills System
+
+Available skills:
+
+- code-review:
+  Use when reviewing source code.
+
+  -> Read skills/code-review/SKILL.md
+
+- debug-nextjs:
+  Use when debugging Next.js applications.
+
+  -> Read skills/debug-nextjs/SKILL.md
+
+- generate-tests:
+  Use when generating automated tests.
+
+  -> Read skills/generate-tests/SKILL.md
+```
+
+Agent biết những Skills nào đang có sẵn nhưng chưa cần đọc toàn bộ instructions.
+
+</Step>
+
+<Step>
+
+**Activation**
+
+Khi user gửi request phù hợp với description, Agent quyết định kích hoạt Skill bằng cách gọi `read_file`.
+
+User:
+
+```text
+Find and fix the hydration error in my Next.js application.
+```
+
+Agent nhận thấy request phù hợp với `debug-nextjs`, rồi thực hiện:
+
+```python
+read_file("skills/debug-nextjs/SKILL.md")
+```
+
+Toàn bộ nội dung instructions của Skill được đưa vào context.
+
+</Step>
+
+<Step>
+
+**Execution**
+
+Sau khi đọc Skill, Agent thực hiện workflow được mô tả trong file:
+
+```text
+1. Analyze hydration error.
+2. Inspect React components.
+3. Identify server/client rendering mismatch.
+4. Fix the implementation.
+5. Run tests.
+6. Report the result.
+```
+
+Agent có thể dùng các tools hiện có và scripts được cung cấp để hoàn thành công việc.
+
+</Step>
+
+</StepSlider>
+
+**Điểm quan trọng:** Discovery được SDK thực hiện bằng code, không cần model gọi tool. Activation và Execution mới là những giai đoạn Agent tương tác với filesystem và tools.
+
+## 4. Implementing Skills in Deep Agents
+
+<StepSlider>
+
+<Step>
+
+**Create Skill Directory**
+
+```text
+agent-files/
+└── skills/
+    └── debug-nextjs/
+        └── SKILL.md
+```
+
+</Step>
+
+<Step>
+
+**Create SKILL.md**
+
+```markdown
+---
+name: debug-nextjs
+description: Use when debugging Next.js applications.
+---
+
+# Debug Next.js
+
+## Instructions
+
+1. Inspect the project structure.
+2. Identify the error.
+3. Analyze the root cause.
+4. Implement the fix.
+5. Run tests.
+6. Explain the changes.
+```
+
+</Step>
+
+<Step>
+
+**Configure FilesystemBackend**
+
+Skills là filesystem resources, nên chúng phải được lưu trong Backend mà Agent có thể truy cập.
+
+```python
+from deepagents.backends import FilesystemBackend
+
+backend = FilesystemBackend(
+    root_dir="/path/to/agent-files",
+    virtual_mode=True
+)
+```
+
+</Step>
+
+<Step>
+
+**Register Skills**
+
+```python
+from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    model=model,
+    backend=backend,
+    skills=["/skills"],
+)
+```
+
+Trong ví dụ này:
+
+- `backend` — Cung cấp filesystem cho Agent
+- `skills` — Khai báo thư mục chứa Skills
+- `SkillsMiddleware` — Quản lý discovery và activation
+
+Backend phải chứa đúng đường dẫn:
+
+```text
+/skills/debug-nextjs/SKILL.md
+```
+
+</Step>
+
+<Step>
+
+**Invoke Agent**
+
+```python
+result = agent.invoke({
+    "messages": [
+        {
+            "role": "user",
+            "content": "Debug my Next.js application."
+        }
+    ]
+})
+```
+
+Runtime sẽ thực hiện Discovery, lựa chọn Skill phù hợp, đọc instructions và thực thi workflow.
+
+</Step>
+
+</StepSlider>
+
+## 5. Advanced Features
+
+Deep Agents bổ sung một số tính năng để cải thiện khả năng quản lý Skills.
+
+### 5.1. Pinned Skills
+
+Thông thường, Agent tự quyết định Skill nào cần kích hoạt dựa trên description.
+
+Trong một số trường hợp, developer muốn chỉ định rõ Skill cần sử dụng. Deep Agents hỗ trợ `pinned_skills`:
+
+```python
+result = agent.invoke({
+    "messages": [
+        {
+            "role": "user",
+            "content": "Qualify Acme Corp."
+        }
+    ],
+    "pinned_skills": ["qualify-lead"]
+})
+```
+
+Khi Skill được pinned, toàn bộ nội dung `SKILL.md` được thêm vào conversation context trước model call tiếp theo.
+
+**Use cases:**
+
+- Bắt buộc Agent sử dụng một Skill cụ thể
+- Xây dựng workflow có quy trình cố định
+- Tránh phụ thuộc hoàn toàn vào khả năng lựa chọn Skill của LLM
+
+Pinned Skills được giới thiệu trong Deep Agents 0.7.23.
+
+### 5.2. Skill Tools
+
+Skills có thể khai báo các tools cần thiết thông qua `metadata.include_tools`.
+
+```yaml
+---
+name: customer-support
+description: Use when handling customer support requests.
+
+metadata:
+  include_tools:
+    - create_customer_request
+    - list_customer_requests
+---
+```
+
+Các tools tương ứng phải được cung cấp thông qua `SkillsMiddleware(tools=[...])`.
+
+Điều này cho phép Agent chỉ nhìn thấy một số tools sau khi Skill được kích hoạt hoặc pinned, thay vì đưa toàn bộ tools vào context ngay từ đầu.
+
+Lợi ích:
+
+- Giảm số lượng tools xuất hiện trong context
+- Tổ chức tools theo từng nghiệp vụ
+- Hỗ trợ hệ thống có nhiều Skills và tools
+
+Skill Tools được giới thiệu trong Deep Agents 0.7.22.
+
+## 6. Skills at Scale: Stripe Case Study
+
+Một ví dụ đáng chú ý là Stripe với nền tảng Knowledge AI sử dụng Deep Agents.
+
+Stripe xây dựng Agent nội bộ tên Kai với quy mô:
+
+- 1,000+ Skills
+- 100+ teams
+- 500+ internal tools
+
+Khi hệ thống có hàng trăm hoặc hàng nghìn Skills, chỉ dựa vào description để lựa chọn Skill bắt đầu gặp vấn đề về độ chính xác.
+
+Stripe bổ sung thêm một lớp filtering dựa trên `allowedTools` để giới hạn những tools được load.
+
+Điều này cho thấy khi xây dựng Agent ở quy mô lớn, cần quản lý cả hai vấn đề:
+
+1. **Skill Selection** — Chọn đúng Skill cho request
+2. **Tool Selection** — Chỉ cung cấp những tools cần thiết cho Skill đó
+
+Tham khảo: [How Stripe Built Their Knowledge AI Platform on Deep Agents](https://www.langchain.com/blog/how-stripe-built-their-knowledge-ai-platform-on-deep-agents).
