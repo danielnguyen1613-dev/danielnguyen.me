@@ -1,0 +1,243 @@
+---
+title: "Managed Agents"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Managed Agents"
+  - "Python"
+date: "2027-01-01"
+thumbnailText: "Deep Agents"
+description: "Managed Agents trên LangSmith: define_deep_agent, project structure, mda CLI và managed runtime để ship Deep Agents."
+---
+
+## Introduction
+
+**Managed Agents** là giải pháp triển khai Deep Agents do LangChain cung cấp. Nó kết hợp hai thành phần:
+
+1. **Deep Agents Harness** — Agent loop, filesystem, subagents và các khả năng điều phối
+2. **Managed Runtime** — LangSmith quản lý môi trường chạy, deployment, sandbox, schedules và monitoring
+
+Thay vì tự xây toàn bộ infrastructure, developer chỉ cần cung cấp business logic.
+
+![Developer cung cấp logic; Managed Agents quản lý runtime, sandbox và deployment](/images/blog/managed-agents-overview.svg)
+
+| Developer cung cấp | Managed Agents quản lý |
+|---|---|
+| Instructions | Agent runtime |
+| Tools | Agent Server |
+| Skills | Sandbox infrastructure |
+| Model | Deployment pipeline |
+| Sandbox configuration | Tracing & monitoring |
+| Agent definition | Schedules |
+
+**Hiểu đơn giản:** Bạn tập trung xây dựng Agent làm gì; LangChain lo phần vận hành và triển khai.
+
+Tham khảo: [Managed Deep Agents: the fastest way to ship a production deep agent](https://www.langchain.com/blog/introducing-managed-deep-agents).
+
+## 1. Project Structure
+
+Managed Agents yêu cầu project theo cấu trúc thư mục nhất định:
+
+```text
+research-assistant/
+  agent.py
+  instructions.md
+  skills/
+    research/
+      SKILL.md
+    analysis/
+      SKILL.md
+  sandbox/
+    ...
+```
+
+| File / Folder | Responsibility |
+|---|---|
+| `agent.py` | Khởi tạo agent, model và tools |
+| `instructions.md` | System prompt |
+| `skills/` | Chứa các kỹ năng chuyên biệt |
+| `sandbox/` | Cấu hình môi trường thực thi |
+
+### Khởi tạo project
+
+```bash
+uvx --from managed-deepagents==0.8.3 mda init research-assistant
+
+cd research-assistant
+```
+
+`mda init` tự động tạo cấu trúc project ban đầu để developer bổ sung business logic.
+
+## 2. create_deep_agent vs define_deep_agent
+
+Đây là điểm khác biệt quan trọng.
+
+**Traditional Deep Agents:**
+
+```python
+from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    name="dvd-rental-analyst",
+    model="anthropic:claude-sonnet-5-5",
+    tools=[email_report],
+)
+```
+
+**Managed Agents:**
+
+```python
+from managed_deepagents import define_deep_agent
+
+agent = define_deep_agent(
+    name="dvd-rental-analyst",
+    model="anthropic:claude-sonnet-5-5",
+    tools=[email_report],
+)
+```
+
+| | `create_deep_agent` | `define_deep_agent` |
+|---|---|---|
+| Package | `deepagents` | `managed_deepagents` |
+| Mục đích | Khởi tạo Deep Agent | Định nghĩa Managed Agent |
+| Runtime | Bạn tự quản lý | Managed runtime |
+| Deployment | Tự triển khai | `mda deploy` |
+
+Lưu ý:
+
+- `name` đồng thời là deploy ID
+- Managed Agents dùng `name` làm deployment name mặc định
+
+## 3. Development Workflow
+
+<StepSlider>
+
+<Step>
+
+**Initialize**
+
+```bash
+mda init research-assistant
+```
+
+Tạo project structure.
+
+</Step>
+
+<Step>
+
+**Implement**
+
+Viết `agent.py`, `instructions.md`, skills và sandbox configuration.
+
+</Step>
+
+<Step>
+
+**Local development**
+
+```bash
+mda dev
+```
+
+Compile project và chạy local LangGraph dev server.
+
+</Step>
+
+<Step>
+
+**Local testing**
+
+```bash
+mda chat
+```
+
+Tương tác với agent trực tiếp từ terminal.
+
+</Step>
+
+<Step>
+
+**Deploy**
+
+```bash
+mda deploy .
+```
+
+Deploy agent lên Managed Runtime.
+
+</Step>
+
+</StepSlider>
+
+### Deploy nhiều lần
+
+`mda deploy .` không chỉ dùng một lần.
+
+Khi thay đổi tools, model, instructions, skills hoặc sandbox configuration, chỉ cần chạy lại:
+
+```bash
+mda deploy .
+```
+
+Deployment hiện tại được cập nhật tại chỗ — không cần tạo deployment mới mỗi lần.
+
+## 4. Managed Runtime cung cấp những gì?
+
+Managed Agents chạy trên hosted runtime xây trên LangSmith.
+
+| Component | Chức năng |
+|---|---|
+| Agent Server | Quản lý và phục vụ agent |
+| Sandbox | Môi trường thực thi code |
+| Deploy Pipeline | Triển khai và cập nhật agent |
+| Live Prompt Editing | Chỉnh sửa prompt trực tiếp |
+| Tracing | Theo dõi quá trình thực thi |
+| Dashboard | Quan sát và monitoring |
+| Schedules | Lên lịch thực thi |
+
+Bạn không cần tự dựng server và toàn bộ deployment infrastructure.
+
+## 5. Example Project: DVD Rental Analyst
+
+Bài học tiếp theo triển khai agent `dvd-rental-analyst` dưới dạng Slack Bot.
+
+Tham khảo cảm hứng: [Meet Ramp Research: Our Agentic Data Analyst](https://engineering.ramp.com/post/meet-ramp-research).
+
+Agent có thể:
+
+1. Nhận câu hỏi business qua Slack
+2. Viết SQL để truy vấn database
+3. Dùng Python để phân tích dữ liệu
+4. Chạy code trên sandbox chứa bản sao Sakila database
+5. Tạo Quarterly Business Review (QBR) khi được yêu cầu
+
+Đây là ví dụ thực tế kết hợp nhiều capabilities đã học:
+
+- **Tools** — Gọi chức năng bên ngoài
+- **Code Execution** — Chạy SQL/Python
+- **Sandbox** — Cô lập môi trường thực thi
+- **Skills** — Kiến thức và workflow chuyên biệt
+- **Managed Runtime** — Host và vận hành agent
+
+## 6. Những điểm cần ghi nhớ
+
+| Concept | Ý nghĩa |
+|---|---|
+| Managed Agents | Nền tảng triển khai Deep Agents |
+| `mda init` | Khởi tạo project |
+| `agent.py` | Định nghĩa agent |
+| `instructions.md` | System prompt |
+| `skills/` | Các kỹ năng của agent |
+| `sandbox/` | Cấu hình môi trường thực thi |
+| `define_deep_agent` | Định nghĩa Managed Agent |
+| `mda dev` | Chạy local |
+| `mda chat` | Test agent qua terminal |
+| `mda deploy .` | Deploy hoặc update agent |
+
+**Kết luận:** Deep Agents giúp bạn xây agent có nhiều khả năng; Managed Agents giúp đưa agent đó lên production mà không phải tự quản lý toàn bộ infrastructure.
+
+Tài liệu chính thức: [Managed Agents Documentation](https://docs.langchain.com/langsmith/managed-deep-agents).
+
+**Một điểm cần phân biệt:** Managed Agents không thay thế Deep Agents. Nó là lớp managed deployment/runtime bổ sung. Bạn vẫn chịu trách nhiệm thiết kế instructions, tools, skills và logic nghiệp vụ.

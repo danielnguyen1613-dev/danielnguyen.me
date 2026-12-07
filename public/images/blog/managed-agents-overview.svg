@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">Managed Agents Overview</title>
+  <desc id="desc">Developer provides instructions, tools, skills, and model. Managed Agents provides runtime, server, sandbox, deployment, tracing, and schedules.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <line x1="430" y1="210" x2="520" y2="210" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Managed Agents</text>
+    <text x="500" y="70" font-size="14" font-weight="500" fill="#d5d5d5">Deep Agents Harness + Managed Runtime</text>
+
+    <rect x="40" y="100" width="390" height="280" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="235" y="140" font-size="16" fill="#e96a45">You provide</text>
+    <text x="235" y="185" font-size="14" font-weight="500" fill="#d5d5d5">Instructions</text>
+    <text x="235" y="220" font-size="14" font-weight="500" fill="#d5d5d5">Tools / Skills / Model</text>
+    <text x="235" y="255" font-size="14" font-weight="500" fill="#d5d5d5">Sandbox configuration</text>
+    <text x="235" y="290" font-size="14" font-weight="500" fill="#d5d5d5">Agent definition</text>
+    <text x="235" y="340" font-size="13" font-weight="500" fill="#888888">Business logic</text>
+
+    <rect x="570" y="100" width="390" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="765" y="140" font-size="16">Managed Agents manages</text>
+    <text x="765" y="185" font-size="14" font-weight="500" fill="#d5d5d5">Agent runtime / server</text>
+    <text x="765" y="220" font-size="14" font-weight="500" fill="#d5d5d5">Sandbox infrastructure</text>
+    <text x="765" y="255" font-size="14" font-weight="500" fill="#d5d5d5">Deployment pipeline</text>
+    <text x="765" y="290" font-size="14" font-weight="500" fill="#d5d5d5">Tracing / schedules</text>
+    <text x="765" y="340" font-size="13" font-weight="500" fill="#888888">Operations &amp; hosting</text>
+  </g>
+</svg>
