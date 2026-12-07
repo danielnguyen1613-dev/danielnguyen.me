@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
+  <title id="title">Dynamic Subagents via Code Interpreter</title>
+  <desc id="desc">Main Agent invokes Code Interpreter, which calls task() to dispatch Subagents and returns a combined result.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="520" fill="#222222"/>
+
+  <line x1="500" y1="90" x2="500" y2="120" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="200" x2="170" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="200" x2="500" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="200" x2="830" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="170" y1="340" x2="500" y2="390" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="340" x2="500" y2="390" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="830" y1="340" x2="500" y2="390" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="450" x2="500" y2="480" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="35" font-size="20">Dynamic Subagents</text>
+
+    <rect x="300" y="50" width="400" height="40" rx="8" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="76" font-size="15">Main Agent</text>
+
+    <rect x="300" y="120" width="400" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="155" font-size="16" fill="#e96a45">Code Interpreter</text>
+    <text x="500" y="180" font-size="13" font-weight="500" fill="#d5d5d5">Loop / branch / parallel task()</text>
+
+    <rect x="40" y="250" width="260" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="170" y="285" font-size="15">task()</text>
+    <text x="170" y="315" font-size="13" font-weight="500" fill="#d5d5d5">Subagent A</text>
+
+    <rect x="370" y="250" width="260" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="285" font-size="15">task()</text>
+    <text x="500" y="315" font-size="13" font-weight="500" fill="#d5d5d5">Subagent B</text>
+
+    <rect x="700" y="250" width="260" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="830" y="285" font-size="15">task()</text>
+    <text x="830" y="315" font-size="13" font-weight="500" fill="#d5d5d5">Subagent C</text>
+
+    <rect x="300" y="390" width="400" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="425" font-size="15" fill="#e96a45">Aggregate → Combined Result</text>
+
+    <text x="500" y="505" font-size="13" font-weight="500" fill="#888888">Only combined result returns to Main Agent</text>
+  </g>
+</svg>

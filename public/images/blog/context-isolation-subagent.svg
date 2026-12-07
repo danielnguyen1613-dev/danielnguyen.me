@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">Context Isolation with Subagents</title>
+  <desc id="desc">Main Agent keeps a large context and sends only a task description to a Subagent, which returns a short final result.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <line x1="430" y1="180" x2="520" y2="180" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="520" y1="260" x2="430" y2="260" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Context Isolation</text>
+
+    <rect x="40" y="70" width="390" height="300" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="235" y="110" font-size="16" fill="#e96a45">Main Agent Context</text>
+    <text x="235" y="155" font-size="13" font-weight="500" fill="#d5d5d5">User requirements</text>
+    <text x="235" y="185" font-size="13" font-weight="500" fill="#d5d5d5">Previous discussions</text>
+    <text x="235" y="215" font-size="13" font-weight="500" fill="#d5d5d5">50 tool calls</text>
+    <text x="235" y="245" font-size="13" font-weight="500" fill="#d5d5d5">Error logs</text>
+    <text x="235" y="275" font-size="13" font-weight="500" fill="#d5d5d5">Intermediate results</text>
+    <text x="235" y="320" font-size="13" font-weight="500" fill="#888888">Keeps full history</text>
+
+    <rect x="570" y="70" width="390" height="300" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="765" y="110" font-size="16">Subagent Context</text>
+    <rect x="610" y="140" width="310" height="80" rx="8" fill="#222222" stroke="#e96a45" stroke-width="1.5"/>
+    <text x="765" y="170" font-size="14" fill="#e96a45">task description</text>
+    <text x="765" y="198" font-size="13" font-weight="500" fill="#d5d5d5">Analyze database schema</text>
+    <text x="765" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Own tools + permissions</text>
+    <text x="765" y="290" font-size="13" font-weight="500" fill="#d5d5d5">Internal tool calls stay local</text>
+    <text x="765" y="330" font-size="13" font-weight="500" fill="#888888">Returns short final result</text>
+  </g>
+</svg>

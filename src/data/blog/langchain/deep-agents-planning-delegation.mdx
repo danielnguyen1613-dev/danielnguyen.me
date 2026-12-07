@@ -1,0 +1,789 @@
+---
+title: "Delegation & Subagents"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Subagents"
+  - "Python"
+date: "2026-12-31"
+thumbnailText: "Deep Agents"
+description: "Planning với TodoListMiddleware, Delegation qua task tool, và Dynamic Subagents với Code Interpreter trong Deep Agents."
+---
+
+## Introduction
+
+Khi xây dựng AI Agent cho tác vụ phức tạp, một Agent đơn lẻ thường gặp:
+
+- **Context overload** — Quá nhiều tool calls, intermediate results và conversation history
+- **Task management** — Khó theo dõi tiến độ khi công việc kéo dài nhiều bước
+- **Specialization** — Một Agent khó tối ưu cho nhiều lĩnh vực chuyên môn
+- **Scalability** — Khó xử lý hàng trăm hoặc hàng nghìn đơn vị công việc bằng cách gọi tool thủ công
+- **Orchestration** — Khó đảm bảo mọi bước chạy đúng thứ tự và không bị bỏ sót
+
+Deep Agents giải quyết qua ba khả năng chính:
+
+| Capability | Responsibility |
+|---|---|
+| Planning | Quản lý kế hoạch và tiến độ công việc |
+| Delegation | Phân chia công việc cho các Subagents |
+| Dynamic Subagents | Điều phối Subagents bằng code thay vì Model tự gọi từng task |
+
+Mục tiêu: lập kế hoạch, phân công, thực thi song song và tổng hợp kết quả mà không làm quá tải context của Main Agent.
+
+## 1. Planning – Managing Long-Running Tasks
+
+### 1.1. What is Planning?
+
+Planning giúp Main Agent duy trì danh sách công việc có cấu trúc thay vì ghi nhớ toàn bộ tiến độ trong conversation history.
+
+Deep Agents cung cấp tool `write_todos` qua `TodoListMiddleware`.
+
+```python
+from langchain.agents.middleware import TodoListMiddleware
+from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    tools=[...],
+    middleware=[
+        TodoListMiddleware()
+    ],
+)
+```
+
+Middleware cho Model khả năng:
+
+- Tạo danh sách công việc
+- Cập nhật trạng thái từng task
+- Theo dõi tiến độ
+- Xác định công việc tiếp theo
+
+### 1.2. Todo Status
+
+| Status | Description |
+|---|---|
+| `pending` | Công việc chưa bắt đầu |
+| `in_progress` | Công việc đang thực hiện |
+| `completed` | Công việc đã hoàn thành |
+
+Ví dụ xây dựng E-commerce bằng Next.js và FastAPI:
+
+```text
+Project: E-commerce Application
+
+[completed] Analyze requirements
+[completed] Design database schema
+[in_progress] Implement FastAPI endpoints
+[pending] Build Next.js storefront
+[pending] Implement authentication
+[pending] Run tests
+[pending] Generate documentation
+```
+
+### 1.3. How Todo State Persists
+
+Todo List lưu trong Agent State. Với Checkpointer, state duy trì giữa các lượt tương tác qua cùng `thread_id`.
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "project-123"
+    }
+}
+
+result = agent.invoke(
+    {"messages": "Build an e-commerce application"},
+    config=config
+)
+```
+
+**Important:** `TodoListMiddleware` quản lý Todo; Checkpointer chịu trách nhiệm persistence của Agent State. Hai thành phần khác nhau.
+
+Planning không tạo thêm Agent. Nó giúp Main Agent quản lý chính công việc của mình.
+
+## 2. Delegation – Building a Team of Subagents
+
+### 2.1. What is Delegation?
+
+Delegation là khả năng Main Agent chia công việc lớn thành nhiệm vụ nhỏ và giao cho Subagents chuyên biệt.
+
+Thay vì một Agent làm tất cả, hệ thống dùng mô hình Supervisor – Workers.
+
+![Main Agent giao việc cho Research, Backend, Frontend rồi tổng hợp Final Results](/images/blog/delegation-supervisor-workers.svg)
+
+Main Agent chịu trách nhiệm:
+
+1. Phân tích yêu cầu
+2. Chia nhỏ công việc
+3. Chọn Subagent phù hợp
+4. Giao nhiệm vụ
+5. Nhận kết quả
+6. Tổng hợp thành output cuối
+
+### 2.2. What is a Subagent?
+
+Subagent là một Agent hoàn chỉnh, cấu hình độc lập.
+
+| Component | Description |
+|---|---|
+| `system_prompt` | Hướng dẫn và vai trò riêng |
+| `tools` | Bộ công cụ riêng |
+| `skills` | Kiến thức chuyên môn |
+| `model` | Model được sử dụng |
+| `context` | Context độc lập |
+| `permissions` | Quyền truy cập tài nguyên |
+
+Ví dụ:
+
+- Research Agent — Tìm kiếm và phân tích tài liệu
+- Backend Agent — FastAPI và PostgreSQL
+- Frontend Agent — React và Next.js
+- Testing Agent — Kiểm thử và phát hiện lỗi
+
+### 2.3. Subagent-as-Tool
+
+Deep Agents cung cấp built-in `task` tool để Main Agent gọi Subagents. Về kiến trúc, Main Agent dùng Subagent giống một tool thông thường.
+
+```text
+Main Agent
+    |
+    | task(
+    |   subagent_type="backend",
+    |   description="Analyze database schema"
+    | )
+    |
+    v
+Backend Agent
+    |
+    | Analyze schema
+    | Inspect relationships
+    | Identify performance issues
+    |
+    v
+Return final result
+    |
+    v
+Main Agent
+```
+
+Main Agent không cần biết toàn bộ quá trình bên trong Subagent — chỉ cần kết quả cuối.
+
+## 3. Context Isolation – Keeping Agent Context Clean
+
+Đây là một trong những lợi ích quan trọng nhất của Subagents.
+
+![Main Agent giữ context lớn; Subagent chỉ nhận task description và trả final result](/images/blog/context-isolation-subagent.svg)
+
+### 3.1. How Context Isolation Works
+
+Mặc định, Subagent không kế thừa toàn bộ conversation history của Main Agent.
+
+1. Main Agent gửi task description
+2. Subagent nhận task trong context riêng
+3. Subagent thực hiện công việc và gọi tools
+4. Subagent trả về final result
+5. Main Agent tiếp tục dựa trên kết quả đó
+
+Ví dụ Main Agent có context lớn:
+
+```text
+Main Agent Context:
+- User requirements
+- Previous discussions
+- Database schema
+- API implementation
+- 50 tool calls
+- Error logs
+- Intermediate results
+```
+
+Khi giao nhiệm vụ:
+
+```python
+task(
+    description="Analyze the database schema"
+)
+```
+
+Subagent chỉ nhận thông tin trong task cùng cấu hình và tài nguyên được phép truy cập.
+
+### 3.2. Benefits
+
+**Context Isolation** — Không đưa toàn bộ lịch sử thực thi của Subagent vào Main Agent.
+
+**Specialization** — Mỗi Agent tập trung một nhiệm vụ chuyên biệt.
+
+**Tool Isolation** — Main Agent không cần chứa hàng chục tool descriptions chuyên dụng.
+
+**Context Compression** — Subagent có thể thực hiện nhiều bước nội bộ nhưng chỉ trả một kết quả ngắn gọn.
+
+### 3.3. Shared Filesystem
+
+Context isolation không có nghĩa các Agent hoàn toàn không chia sẻ dữ liệu. Chúng vẫn dùng shared resources như Agent Filesystem.
+
+```text
+/research/
+    rock/
+        sources.md
+    metal/
+        sources.md
+    latin/
+        sources.md
+
+/output/
+    newsletter.html
+```
+
+Research Agent ghi kết quả vào filesystem; Main Agent đọc để tổng hợp.
+
+- **Context** — Conversation và lịch sử suy luận của Agent
+- **Shared State** — Dữ liệu chia sẻ qua filesystem hoặc tài nguyên chung
+
+### 3.4. Fork Mode
+
+Ngoài chế độ mặc định, Deep Agents hỗ trợ experimental `fork` mode:
+
+```python
+reviewer = {
+    "name": "reviewer",
+    "description": "Review the plan we just discussed.",
+    "mode": "fork",
+}
+```
+
+| Default | Fork |
+|---|---|
+| Context độc lập | Có thể truy cập parent conversation |
+| System prompt riêng | Dùng system prompt của parent |
+| Có thể cấu hình skills riêng | Dùng skills của parent |
+| Context nhỏ hơn | Context lớn hơn |
+
+Fork mode phù hợp khi Subagent cần hiểu thông tin đã thảo luận trước đó mà không cần Main Agent viết lại toàn bộ vào task description.
+
+## 4. Building a Subagent Team
+
+Không nhất thiết tạo một Subagent riêng cho từng task. Có thể định nghĩa một loại Subagent và gọi nhiều lần với nhiệm vụ khác nhau.
+
+Ví dụ Newsletter Agent: Main Agent đóng vai Editor, cần newsletter cho Rock, Latin, Metal, Alternative & Punk. Thay vì bốn Subagent riêng, chỉ cần một loại `genre-researcher`.
+
+<StepSlider>
+
+<Step>
+
+**Define a Subagent**
+
+```python
+GENRE_PROMPT = """
+You are a music journalist researching one genre.
+
+Your responsibilities:
+1. Search for recent developments.
+2. Save raw research results to the assigned folder.
+3. Write a concise newsletter segment.
+4. Return only the final segment.
+"""
+
+genre_researcher = {
+    "name": "genre-researcher",
+    "description": (
+        "Research one music genre and write "
+        "a short newsletter segment."
+    ),
+    "system_prompt": GENRE_PROMPT,
+    "tools": [internet_search],
+    "model": researcher_model,
+    "permissions": research_permissions,
+}
+```
+
+</Step>
+
+<Step>
+
+**Configure Tools, Model and Permissions**
+
+Khi khai báo `tools`, `model` hoặc `permissions` trong Subagent specification, giá trị được khai báo sẽ **override** cấu hình kế thừa — không tự động merge.
+
+| Field | Responsibility |
+|---|---|
+| `name` | Tên Subagent |
+| `description` | Giúp Main Agent lựa chọn Subagent |
+| `system_prompt` | Instructions riêng |
+| `tools` | Thay thế inherited custom tools |
+| `model` | Override model |
+| `permissions` | Override permissions |
+
+Subagent vẫn được cung cấp filesystem tools built-in theo cơ chế Deep Agents.
+
+</Step>
+
+<Step>
+
+**Filesystem Permissions**
+
+Có thể giới hạn quyền filesystem theo từng Agent. Researcher chỉ ghi vào `/research/**`:
+
+```python
+research_permissions = [
+    FilesystemPermission(
+        operations=["read", "write"],
+        paths=["/research/**"],
+        mode="allow"
+    ),
+    FilesystemPermission(
+        operations=["write"],
+        paths=["/**"],
+        mode="deny"
+    ),
+]
+```
+
+Editor chỉ đọc research files, không chỉnh sửa:
+
+```python
+editor_permissions = [
+    FilesystemPermission(
+        operations=["write"],
+        paths=["/research/**"],
+        mode="deny"
+    ),
+]
+```
+
+Permissions dùng first-match-wins — giúp kiểm soát quyền và tránh Agent chỉnh sửa ngoài phạm vi nhiệm vụ.
+
+</Step>
+
+<Step>
+
+**Configure Main Agent**
+
+```python
+agent = create_deep_agent(
+    model=strong_model,
+    tools=[markdown_to_html],
+    system_prompt=EDITOR_PROMPT,
+    subagents=[genre_researcher],
+    permissions=editor_permissions,
+)
+```
+
+Editor dùng model mạnh hơn để điều phối và tổng hợp. Researcher dùng model nhẹ hơn cho tìm kiếm.
+
+</Step>
+
+<Step>
+
+**Execution Flow**
+
+```text
+User: Create this week's music newsletter
+                    |
+                    v
+              Editor Agent
+                    |
+          +---------+---------+
+          |         |         |
+          v         v         v
+       Researcher Researcher Researcher
+          Rock      Latin     Metal
+                                |
+                           Researcher
+                         Alternative & Punk
+          |         |         |         |
+          v         v         v         v
+       Segment    Segment   Segment   Segment
+          |         |         |         |
+          +---------+---------+---------+
+                    |
+                    v
+             Editor aggregates
+                    |
+                    v
+             Markdown content
+                    |
+                    v
+              markdown_to_html
+                    |
+                    v
+           /output/newsletter.html
+```
+
+Các Subagents được gọi trong cùng một bước và chạy song song. Editor chờ Subagent chậm nhất hoàn thành trước khi tổng hợp.
+
+</Step>
+
+</StepSlider>
+
+## 5. Synchronous vs Asynchronous Subagents
+
+Deep Agents hỗ trợ hai mô hình thực thi Subagents.
+
+### 5.1. Synchronous Execution
+
+Main Agent chờ Subagents hoàn thành trước khi tiếp tục.
+
+```text
+Main Agent
+    |
+    +---- Research Agent
+    |
+    +---- Backend Agent
+    |
+    +---- Frontend Agent
+    |
+    v
+Wait for all results
+    |
+    v
+Aggregate results
+```
+
+- Có thể chạy nhiều Subagents song song
+- Main Agent bị block trong bước chờ kết quả
+- Dễ quản lý và tổng hợp
+
+Phù hợp khi các bước tiếp theo phụ thuộc kết quả của Subagents.
+
+### 5.2. Asynchronous Execution
+
+Subagents chạy background trong khi Main Agent tiếp tục xử lý công việc khác.
+
+```text
+Main Agent
+    |
+    +---- Launch Research Agent
+    |
+    +---- Launch Backend Agent
+    |
+    v
+Continue other tasks
+    |
+    v
+Check task status
+    |
+    v
+Collect results
+```
+
+Phù hợp công việc kéo dài, không cần kết quả ngay.
+
+| Criteria | Synchronous | Asynchronous |
+|---|---|---|
+| Main Agent | Chờ kết quả | Tiếp tục xử lý |
+| Execution | Có thể song song | Background |
+| Complexity | Thấp | Cao hơn |
+| Use case | Workflow cần kết quả ngay | Long-running jobs |
+
+## 6. Dynamic Subagents – Programmatic Orchestration
+
+### 6.1. The Scaling Problem
+
+Ordinary Delegation tốt khi số Subagents nhỏ hoặc danh sách công việc cố định:
+
+```python
+task("Research Rock")
+task("Research Metal")
+task("Research Latin")
+task("Research Alternative")
+```
+
+Nhưng với 1.000 sales transcripts, để Model tự gọi từng task không còn hiệu quả. Model phải tự quản lý:
+
+- Đã xử lý bao nhiêu transcripts?
+- Transcript nào chưa xử lý?
+- Khi nào gọi task tiếp theo?
+- Có bỏ sót dữ liệu không?
+
+Điều này tăng độ phức tạp orchestration và nguy cơ bỏ sót công việc.
+
+### 6.2. What are Dynamic Subagents?
+
+Dynamic Subagents điều phối Subagents bằng code chạy trong Code Interpreter.
+
+Thay vì Model tự gọi `task()` nhiều lần, Model viết script để vòng lặp, phân nhánh và chạy song song.
+
+**Traditional Delegation:**
+
+```python
+task("Summarize transcript 1")
+task("Summarize transcript 2")
+task("Summarize transcript 3")
+```
+
+**Dynamic Subagents:**
+
+```python
+for transcript in transcripts:
+    task(f"Summarize {transcript}")
+```
+
+- Traditional — Model quản lý từng lần gọi
+- Dynamic — Code quản lý cấu trúc thực thi
+
+Với vòng lặp, code duyệt toàn bộ danh sách mà không cần Model tự ghi nhớ tiến độ. Trong production vẫn cần xử lý lỗi, retry và lưu trạng thái hoàn thành.
+
+![Main Agent gọi Code Interpreter; Interpreter dispatch task() sang nhiều Subagents rồi aggregate](/images/blog/dynamic-subagents-interpreter.svg)
+
+<StepSlider>
+
+<Step>
+
+**How the Interpreter Calls task()**
+
+`CodeInterpreterMiddleware` cung cấp global function `task()` trong Interpreter khi subagent dispatch được bật. Function này gọi chính underlying task tool mà Main Agent dùng.
+
+Execution flow:
+
+1. Main Agent quyết định cần orchestration
+2. Main Agent gọi Interpreter qua `eval`
+3. Script chạy trong Interpreter
+4. Script gọi `task()` để dispatch Subagents
+5. Mỗi Subagent chạy với state độc lập
+6. Kết quả trả về Interpreter
+7. Script aggregate
+8. Chỉ combined result trả về Main Agent
+
+**Quan trọng:** Subagents không trả từng conversation transcript trực tiếp vào Main Agent. Chúng trả kết quả cho script; script quyết định dữ liệu nào được tổng hợp và gửi lại.
+
+</Step>
+
+<Step>
+
+**Setup CodeInterpreterMiddleware**
+
+```bash
+pip install -U "deepagents[quickjs]"
+```
+
+Yêu cầu Python 3.11+ theo bài học.
+
+```python
+from deepagents import create_deep_agent
+from langchain_quickjs import CodeInterpreterMiddleware
+from langchain_openai import ChatOpenAI
+
+model = ChatOpenAI(
+    model="your-model",
+)
+
+agent = create_deep_agent(
+    model=model,
+    middleware=[
+        CodeInterpreterMiddleware()
+    ],
+)
+```
+
+Dynamic Subagent dispatch bật mặc định:
+
+```python
+CodeInterpreterMiddleware(
+    subagents=True
+)
+```
+
+Tắt:
+
+```python
+CodeInterpreterMiddleware(
+    subagents=False
+)
+```
+
+Khi bật, Interpreter có thể gọi `task()` nếu Agent đã cấu hình Subagents.
+
+</Step>
+
+<Step>
+
+**Workflow Trigger**
+
+Theo implementation trong bài học, middleware inject instruction vào system prompt. Từ khóa `workflow` là cue để hướng dẫn Model viết code orchestration thay vì gọi Subagents từng lần.
+
+```python
+result = await agent.ainvoke({
+    "messages": [{
+        "role": "user",
+        "content": (
+            "Run a workflow that reviews every file "
+            "in src/routes/ and summarizes the top risks."
+        )
+    }]
+})
+```
+
+Đây là prompt guidance — không phải keyword đặc biệt của Python hay cơ chế đảm bảo Model luôn chọn Dynamic Subagents.
+
+</Step>
+
+</StepSlider>
+
+## 7. Common Orchestration Patterns
+
+Model có thể chọn nhiều cấu trúc orchestration tùy loại công việc.
+
+| Pattern | Description | Example |
+|---|---|---|
+| Classify and act | Phân loại dữ liệu rồi giao Agent phù hợp | PDF và XLSX xử lý riêng |
+| Fan-out and synthesize | Chia task, xử lý song song và tổng hợp | Phân tích 100 transcripts |
+| Adversarial verification | Một Agent tìm kết quả, Agent khác xác minh | Security review |
+| Generate and filter | Tạo nhiều phương án rồi đánh giá | Generate UI designs |
+| Tournament | So sánh từng cặp, người thắng tiếp tục | Đánh giá nhiều phương án |
+| Loop until done | Lặp đến khi không còn kết quả mới | Tìm kiếm dữ liệu liên tục |
+
+<StepSlider>
+
+<Step>
+
+**Classify and Act**
+
+Phù hợp khi input chứa nhiều loại dữ liệu khác nhau.
+
+```text
+Input Files
+    |
+    v
+Classification
+    |
+    +---- PDF ------> PDF Agent
+    |
+    +---- XLSX -----> Spreadsheet Agent
+    |
+    +---- Images ---> Vision Agent
+    |
+    v
+Aggregate Results
+```
+
+</Step>
+
+<Step>
+
+**Fan-out and Synthesize**
+
+Phù hợp nhiều đơn vị công việc độc lập, cần tổng hợp thành một báo cáo.
+
+```text
+100 Transcripts
+       |
+       v
+  Parallel Dispatch
+       |
+   +---+---+
+   |   |   |
+ Agent A  Agent B  Agent C
+   |   |   |
+   +---+---+
+       |
+       v
+   Aggregation
+       |
+       v
+  Final Report
+```
+
+</Step>
+
+<Step>
+
+**Adversarial Verification**
+
+Tách tìm kiếm và xác minh để giảm false positives.
+
+```text
+Research Agent
+      |
+      v
+Candidate Results
+      |
+      v
+Verification Agent
+      |
+      v
+Verified Results
+```
+
+</Step>
+
+<Step>
+
+**Generate, Tournament, Loop**
+
+**Generate and Filter** — Tạo nhiều kết quả, đánh giá và giữ phương án tốt nhất.
+
+**Tournament** — So sánh theo từng cặp; phương án chiến thắng vào vòng tiếp theo.
+
+**Loop Until Done** — Tiếp tục tìm kiếm hoặc xử lý đến khi không còn kết quả mới.
+
+</Step>
+
+</StepSlider>
+
+## 8. Recursive Language Models (RLMs)
+
+### 8.1. What is RLM?
+
+Recursive Language Models xử lý context lớn bằng cách chia nhỏ dữ liệu, xử lý từng phần và tổng hợp kết quả.
+
+Thay vì đưa toàn bộ context vào một lần gọi Model:
+
+1. **Split** — Chia context thành nhiều phần
+2. **Call** — Gọi Model xử lý từng phần
+3. **Combine** — Tổng hợp kết quả
+4. **Recurse** — Tiếp tục chia nhỏ những phần vẫn quá lớn
+
+```text
+             Large Context
+                  |
+                  v
+             Split Context
+                  |
+          +-------+-------+
+          |               |
+          v               v
+        Part A          Part B
+          |               |
+          v               v
+       Process A       Process B
+          |               |
+          +-------+-------+
+                  |
+                  v
+               Combine
+                  |
+                  v
+             Final Result
+```
+
+Nếu Part A vẫn quá lớn:
+
+```text
+Part A
+  |
+  +---- A1
+  |
+  +---- A2
+  |
+  +---- Process A1
+  |
+  +---- Process A2
+  |
+  v
+Combine A1 + A2
+```
+
+### 8.2. RLM vs Recursive Agents
+
+Deep Agents áp dụng cùng tư tưởng divide-and-conquer nhưng dispatch full agents thay vì chỉ gọi lại cùng một model call.
+
+LangChain dùng thuật ngữ chính xác hơn cho cách triển khai này: **Recursive Agents (RA)**.
+
+Điểm chung:
+
+- Chia nhỏ dữ liệu
+- Xử lý từng phần
+- Tổng hợp kết quả
+- Có thể tiếp tục chia nhỏ nếu dữ liệu vẫn quá lớn
+
+Điểm khác biệt nằm ở đơn vị xử lý: Model calls hoặc full Agents.
