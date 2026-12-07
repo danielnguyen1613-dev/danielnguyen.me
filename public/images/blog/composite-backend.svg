@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" role="img" aria-labelledby="title desc">
+  <title id="title">CompositeBackend routing</title>
+  <desc id="desc">Agent paths through CompositeBackend. /reference/ goes to FilesystemBackend on local disk. Everything else goes to StateBackend in thread state.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="480" fill="#222222"/>
+
+  <line x1="500" y1="95" x2="500" y2="130" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="210" x2="250" y2="260" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="210" x2="750" y2="260" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="250" y1="340" x2="250" y2="380" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="750" y1="340" x2="750" y2="380" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="300" y="30" width="400" height="65" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="67" font-size="22">Agent</text>
+
+    <rect x="300" y="130" width="400" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="172" font-size="20">CompositeBackend</text>
+
+    <rect x="80" y="260" width="340" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="250" y="292" font-size="18">/reference/</text>
+    <text x="250" y="320" font-size="14" font-weight="500" fill="#d5d5d5">FilesystemBackend</text>
+
+    <rect x="580" y="260" width="340" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="750" y="292" font-size="18">Everything else</text>
+    <text x="750" y="320" font-size="14" font-weight="500" fill="#d5d5d5">StateBackend</text>
+
+    <rect x="80" y="380" width="340" height="60" rx="10" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="250" y="413" font-size="16" font-weight="500" fill="#d5d5d5">Local Disk</text>
+
+    <rect x="580" y="380" width="340" height="60" rx="10" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="750" y="413" font-size="16" font-weight="500" fill="#d5d5d5">Thread State</text>
+  </g>
+</svg>

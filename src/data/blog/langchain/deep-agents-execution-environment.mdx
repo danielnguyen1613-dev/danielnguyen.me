@@ -1,0 +1,506 @@
+---
+title: "Execution Environment"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Filesystem"
+  - "Sandbox"
+  - "Python"
+date: "2026-12-27"
+thumbnailText: "Deep Agents"
+description: "Filesystem backends, LocalShell, Sandbox và Interpreter/PTC trong Deep Agents Execution Environment."
+---
+
+## Introduction
+
+Một AI Agent không chỉ cần LLM để suy luận và Tools để tương tác với thế giới bên ngoài. Để đọc source code, chỉnh sửa files, chạy scripts, cài dependencies, build applications và phân tích dữ liệu, Agent cần một **Execution Environment**.
+
+Trong Deep Agents, Execution Environment cung cấp các capabilities giúp Agent thực hiện công việc thực tế thay vì chỉ tạo câu trả lời bằng ngôn ngữ tự nhiên.
+
+Execution Environment là môi trường nơi Deep Agent có thể lưu trữ files, chạy commands và thực thi code trong agent loop.
+
+| Capability | Required | Responsibility |
+|---|---|---|
+| Filesystem | Always | Read, write and manage files |
+| Shell | Optional | Execute commands and processes |
+| Interpreter | Optional | Execute code inside the agent loop |
+
+![Deep Agent -> Agent Loop + LLM -> Execution Environment với Filesystem, Shell, Interpreter](/images/blog/execution-environment-overview.svg)
+
+## 1. Filesystem Backends
+
+### 1.1. What is a Filesystem Backend?
+
+Backend là lớp phía sau filesystem tools. Agent luôn thấy cùng interface (`ls`, `read_file`, ...), nhưng backend quyết định files lưu ở đâu.
+
+Bốn lựa chọn chính: StateBackend, FilesystemBackend, CompositeBackend, Custom Backend.
+
+<StepSlider>
+
+<Step>
+
+**StateBackend**
+
+Backend mặc định. Files lưu trong saved state của thread hiện tại.
+
+```python
+from deepagents import create_deep_agent
+from deepagents.backends import StateBackend
+
+agent = create_deep_agent(
+    model=model,
+    backend=StateBackend(),
+)
+```
+
+Nếu không truyền backend, Deep Agents dùng StateBackend.
+
+Đặc điểm: zero config, nhanh, không cần external storage, phù hợp scratch files.
+
+Use cases: Research Agent, Planning Agent, temporary notes, intermediate results.
+
+</Step>
+
+<Step>
+
+**FilesystemBackend**
+
+Ánh xạ filesystem tools vào local disk qua `root_dir`.
+
+```python
+from deepagents.backends import FilesystemBackend
+
+agent = create_deep_agent(
+    model=model,
+    backend=FilesystemBackend(
+        root_dir="/path/to/project",
+        virtual_mode=True,
+    ),
+)
+```
+
+Với `virtual_mode=True`, tools bị giới hạn trong `root_dir`. Với `False`, có thể dùng absolute host paths.
+
+**Lưu ý:** `virtual_mode` giới hạn filesystem tools, không phải sandbox cho shell.
+
+Use cases: Coding Agent, local development, project analysis, refactoring.
+
+</Step>
+
+<Step>
+
+**CompositeBackend**
+
+Kết hợp nhiều backends, route theo path prefix.
+
+![CompositeBackend: /reference/ -> FilesystemBackend (disk); còn lại -> StateBackend (thread state)](/images/blog/composite-backend.svg)
+
+```python
+from pathlib import Path
+from deepagents.backends import (
+    CompositeBackend,
+    FilesystemBackend,
+    StateBackend,
+)
+
+reference_dir = Path(__file__).parent / "reference"
+
+agent = create_deep_agent(
+    model=model,
+    backend=CompositeBackend(
+        default=StateBackend(),
+        routes={
+            "/reference/": FilesystemBackend(
+                root_dir=str(reference_dir),
+                virtual_mode=True,
+            ),
+        },
+    ),
+)
+```
+
+| Agent Path | Backend | Storage |
+|---|---|---|
+| `/notes.md` | StateBackend | Thread State |
+| `/reference/react.md` | FilesystemBackend | Local Disk |
+
+Hữu ích cho Knowledge Base Agent hoặc Documentation Agent.
+
+</Step>
+
+<Step>
+
+**Custom Backend**
+
+Khi StateBackend, FilesystemBackend và CompositeBackend không đủ, implement backend riêng theo BackendProtocol.
+
+Ví dụ: S3 object storage, GitHub repositories, remote file servers, hoặc enterprise document systems.
+
+Agent vẫn gọi `ls`, `read_file`, `write_file`, ... như bình thường. Backend chịu trách nhiệm map các operations đó sang API của storage đích.
+
+Đặc điểm: tái sử dụng filesystem tools, tách Agent logic khỏi storage, phù hợp môi trường production có hệ thống lưu trữ riêng.
+
+Use cases: Coding Agent đọc code từ GitHub, Research Agent lưu artifacts lên S3, Enterprise Agent truy cập internal repositories.
+
+</Step>
+
+</StepSlider>
+
+### 1.2. Filesystem Permissions
+
+Backend quyết định nơi lưu file. Permissions quyết định Agent được phép làm gì.
+
+`FilesystemPermission` có ba trường:
+
+| Field | Description |
+|---|---|
+| `operations` | Read or write |
+| `paths` | Glob patterns |
+| `mode` | allow, deny or interrupt |
+
+`read` gồm `ls`, `read_file`, `glob`, `grep`. `write` gồm `write_file`, `edit_file`, `delete`.
+
+```python
+from deepagents import FilesystemPermission, create_deep_agent
+
+permissions=[
+    FilesystemPermission(
+        operations=["write"],
+        paths=["/reference/**"],
+        mode="deny",
+    ),
+]
+```
+
+Rules đánh giá theo thứ tự; rule đầu tiên match quyết định kết quả. Không match → allow mặc định.
+
+Permissions được enforce trong code, không chỉ dựa trên System Prompt.
+
+### 1.3. Restricting the Tool List
+
+- Permissions kiểm soát operation và path.
+- Tool Allowlist kiểm soát tools được expose cho LLM.
+
+```python
+from deepagents import create_deep_agent, FilesystemMiddleware
+
+agent = create_deep_agent(
+    model=model,
+    middleware=[
+        FilesystemMiddleware(
+            tools=["read_file", "grep", "ls"]
+        )
+    ],
+)
+```
+
+`read_file` bắt buộc phải có trong allowlist.
+
+## 2. Sandboxes and LocalShell
+
+Khi backend hỗ trợ shell, Agent có thêm tool `execute(command)`.
+
+Có hai cách chạy commands:
+
+1. **Sandbox** — chạy trong môi trường cô lập.
+2. **LocalShell** — chạy trực tiếp trên máy host.
+
+Khác biệt cốt lõi: có process isolation hay không.
+
+### 2.1. Sandboxes
+
+Sandbox là workspace riêng với filesystem, shell và runtime. Agent thực thi code trong sandbox thay vì trên host.
+
+Lợi ích chính:
+
+- Giảm rủi ro ảnh hưởng máy host.
+- Giới hạn CPU, memory và network.
+- Reset môi trường khi cần.
+- An toàn hơn khi chạy code chưa tin cậy.
+
+Sandbox không tự động an toàn tuyệt đối. Vẫn cần cấu hình isolation, credentials và resource limits đúng cách.
+
+**Hai mô hình triển khai**
+
+**1. Agent in Sandbox**
+
+Toàn bộ Agent runtime và LLM keys nằm trong sandbox. Phù hợp môi trường gần production hoặc project có nhiều dependencies.
+
+**2. Sandbox as a Tool**
+
+Agent chạy trên host, gọi sandbox qua tools. LLM keys ở lại host. Dễ cập nhật Agent hơn.
+
+![Sandbox as a Tool: Deep Agent trên host gọi execute/filesystem vào Sandbox isolated](/images/blog/sandbox-as-tool.svg)
+
+| Criteria | Agent in Sandbox | Sandbox as a Tool |
+|---|---|---|
+| Agent runtime | Sandbox | Host |
+| LLM API key | Sandbox | Host |
+| Code execution | Sandbox | Sandbox |
+| Agent updates | Có thể cần rebuild | Dễ hơn |
+
+**Quản lý credentials**
+
+Không đưa API keys trực tiếp vào sandbox. Code do Agent tạo ra có thể đọc và lộ secrets.
+
+Dùng Authentication Proxy:
+
+```text
+Sandbox Code -> Auth Proxy -> Attach Credentials -> External Service
+```
+
+Proxy giữ credentials. Code trong sandbox không nhìn thấy secrets. Vẫn nên giới hạn quyền token, outbound domains và network.
+
+**Cấu hình LangSmith Sandbox**
+
+```python
+from uuid import uuid4
+from deepagents import create_deep_agent
+from deepagents.backends.langsmith import LangSmithSandbox
+from langsmith.sandbox import SandboxClient
+
+client = SandboxClient()
+ls_sandbox = client.create_sandbox(
+    name=f"deepagents-lab-{uuid4().hex[:8]}"
+)
+backend = LangSmithSandbox(sandbox=ls_sandbox)
+
+agent = create_deep_agent(model=model, backend=backend)
+
+try:
+    result = agent.invoke({
+        "messages": [
+            {"role": "user", "content": "Run project tests"}
+        ]
+    })
+    print(result["messages"][-1].text)
+finally:
+    client.delete_sandbox(ls_sandbox.name)
+```
+
+Hai lưu ý thực tế:
+
+- Sandbox có chi phí — luôn cleanup trong `finally`.
+- Sandbox mới thường trống — cần upload files nếu làm việc với project có sẵn.
+
+### 2.2. LocalShell
+
+`LocalShellBackend` chạy commands trực tiếp trên máy host:
+
+```python
+from deepagents.backends import LocalShellBackend
+
+agent = create_deep_agent(
+    model=model,
+    backend=LocalShellBackend(
+        root_dir="/workspace/project",
+        virtual_mode=True,
+    ),
+)
+```
+
+`root_dir` chỉ giới hạn filesystem tools. Nó **không** giới hạn `execute`.
+
+Nếu user trên host có quyền, Agent vẫn có thể chạy:
+
+```bash
+cat ~/.ssh/id_rsa
+rm -rf /some/path
+```
+
+| Risk | Description |
+|---|---|
+| Arbitrary commands | Agent chạy commands tùy ý |
+| Secret exposure | Đọc được `.env` và API keys |
+| Data modification | Sửa hoặc xóa files |
+| Host compromise | Ảnh hưởng hệ thống host |
+
+**Khi nào dùng**
+
+- Local coding assistant
+- Personal tools
+- CI/CD có kiểm soát
+
+**Khi nào không dùng**
+
+- Production web servers
+- Multi-tenant APIs
+- Input chưa tin cậy
+
+Nếu dùng LocalShell, giữ trong môi trường development có kiểm soát và kết hợp HITL cho các operations nhạy cảm.
+
+## 3. Interpreters
+
+Interpreter là cách chạy code nhẹ hơn Shell. Deep Agents dùng `CodeInterpreterMiddleware` với runtime QuickJS.
+
+Không cần cloud infrastructure hay shell environment. Không có filesystem, network hay npm trực tiếp.
+
+Phù hợp khi cần:
+
+- Tính toán và data transformation
+- Logic loops / conditional
+- Orchestrate nhiều tool calls trong một lần chạy
+
+### 3.1. Cách Interpreter hoạt động
+
+Agent gọi tool `eval(code)`. Runtime chạy JavaScript và trả về:
+
+- Giá trị biểu thức cuối cùng
+- Output từ `console.log`
+
+**QuickJS hỗ trợ**
+
+- Arrays, Map/Set, JSON
+- Math, Date, Promise
+- `console.log`
+
+**Không có trực tiếp**
+
+- Node.js `fs`, `fetch`
+- Node APIs
+- npm packages
+
+**State giữa các lần eval**
+
+| Implementation | Behavior |
+|---|---|
+| Python | Snapshot vào Agent state, restore ở turn tiếp theo (mặc định) |
+| TypeScript | Discard sau mỗi turn |
+
+Với Python, muốn giữ state qua nhiều `invoke` trên cùng thread thì cần checkpointer.
+
+Runtime cũng có limits: timeout, memory, output size và PTC call limits.
+
+### 3.2. Data Transformation
+
+Thay vì để LLM tự tính bằng reasoning, hãy để Interpreter chạy JavaScript và trả kết quả thực tế:
+
+```javascript
+const invoices = [
+  { month: "2024-01", total: 42.50 },
+  { month: "2024-02", total: 38.75 },
+  { month: "2024-03", total: 61.20 }
+];
+const best = invoices.reduce(
+  (a, b) => a.total > b.total ? a : b
+);
+`Best month: ${best.month} ($${best.total})`;
+```
+
+Cách này chính xác hơn và giảm lỗi tính toán từ model.
+
+### 3.3. Programmatic Tool Calling (PTC)
+
+PTC cho phép JavaScript gọi trực tiếp Agent tools trong allowlist.
+
+Thay vì LLM round-trip sau mỗi tool call, Interpreter có thể orchestrate cả chuỗi trong một lần `eval`.
+
+![Without PTC: LLM round-trips with tools. With PTC: LLM to eval to Tool1/2/3 to Summary to LLM](/images/blog/ptc-comparison.svg)
+
+Lợi ích:
+
+- Ít lần gọi model hơn
+- Latency orchestration thấp hơn
+- Intermediate data ở lại trong runtime
+- Chạy tool tuần tự hoặc có điều kiện dễ hơn
+
+PTC không luôn giảm tổng token. JS code và interpreter instructions cũng tốn tokens. Hiệu quả nhất khi nhiều tool calls phụ thuộc nhau hoặc intermediate results lớn.
+
+**Ví dụ**
+
+```javascript
+const genres = JSON.parse(
+  await tools.queryChinook({ sql: `...` })
+);
+const topTrack = JSON.parse(
+  await tools.queryChinook({ sql: `...` })
+);
+const totals = JSON.parse(
+  await tools.queryChinook({ sql: `...` })
+);
+`Top genre: ${genres[0].Name}
+Top track: ${topTrack[0].Name}
+Catalog total: $${totals[0].total.toFixed(2)}`;
+```
+
+Luồng gọi tool từ QuickJS:
+
+```text
+QuickJS -> PTC Tool Bridge -> Python tool -> Database -> JSON -> QuickJS
+```
+
+Chỉ tools trong PTC allowlist mới gọi được từ JavaScript.
+
+**Cấu hình**
+
+```python
+from langchain_quickjs import CodeInterpreterMiddleware
+from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    model=model,
+    tools=[query_chinook],
+    middleware=[
+        CodeInterpreterMiddleware(
+            ptc=["query_chinook"]
+        )
+    ],
+)
+```
+
+- `tools` — đăng ký tool cho Agent
+- `CodeInterpreterMiddleware` — cung cấp `eval`
+- `ptc` — allowlist tools JavaScript được gọi
+
+Không đưa tools nhạy cảm (delete user, payment, deploy) vào PTC nếu thiếu kiểm soát.
+
+**Troubleshooting**
+
+Model đôi khi gọi tool trực tiếp thay vì qua `eval`. Kiểm tra LangSmith Trace để xác nhận.
+
+Cách cải thiện:
+
+- Viết tool descriptions rõ hơn
+- Hướng dẫn model dùng `eval` cho chuỗi calls
+- Đọc traces và đánh giá model compliance
+
+Allowlist giới hạn quyền, nhưng không đảm bảo model luôn chọn PTC.
+
+## 4. Interpreter vs Shell vs Sandbox
+
+| Criteria | Interpreter | LocalShell | Sandbox |
+|---|---|---|---|
+| Runtime | QuickJS | Host OS | Isolated environment |
+| Language | JavaScript | Shell + runtimes | Shell + runtimes |
+| External packages | No | Yes | Yes |
+| Direct filesystem | No | Yes | Yes |
+| Isolation | Embedded limits | No process isolation | Configurable |
+| Best for | Computation, PTC | Trusted local dev | Untrusted code |
+
+**Chọn Interpreter** khi cần calculations, transformation, loops, sequential tool orchestration.
+
+**Chọn LocalShell** khi coding assistant local, development commands, controlled personal environment.
+
+**Chọn Sandbox** khi untrusted code, production coding agents, isolated workspaces, multi-user tasks.
+
+## 5. Real-world Architecture: AI Coding Agent
+
+Ví dụ: Next.js + FastAPI + Deep Agents để analyze repo, fix bugs, install deps, run tests, generate docs.
+
+| Task | Capability |
+|---|---|
+| Read / search / modify code | Filesystem |
+| Process JSON / aggregate | Interpreter |
+| Chain API calls | Interpreter + PTC |
+| Install / build / test | Sandbox |
+
+### Production Considerations
+
+**Execution Security:** sandbox cho untrusted code, limit CPU/RAM/disk, timeouts, network control, isolate workspaces.
+
+**Credential Security:** LLM credentials ngoài sandbox khi có thể, auth proxies, least privilege.
+
+**Filesystem Security:** permissions, restrict writable dirs, tách reference và scratch files.
+
+**Agent Reliability:** checkpointers, cleanup sandboxes, monitor failures, LangSmith traces, HITL cho sensitive ops.

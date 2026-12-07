@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" role="img" aria-labelledby="title desc">
+  <title id="title">Sandbox as a Tool</title>
+  <desc id="desc">Deep Agent runs on the host with LLM API keys. execute and filesystem tools call an isolated sandbox for code execution.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="900" height="560" fill="#222222"/>
+
+  <line x1="450" y1="95" x2="450" y2="130" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="210" x2="450" y2="245" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="325" x2="450" y2="360" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="450" y1="440" x2="450" y2="475" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="450" y="35" font-size="18" fill="#d5d5d5">Host</text>
+
+    <rect x="225" y="45" width="450" height="50" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="75" font-size="20">Deep Agent</text>
+
+    <rect x="225" y="130" width="450" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="162" font-size="18">LLM</text>
+    <text x="450" y="190" font-size="14" font-weight="500" fill="#d5d5d5">LLM API Key on host</text>
+
+    <rect x="225" y="245" width="450" height="80" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="450" y="277" font-size="18">execute / filesystem</text>
+    <text x="450" y="305" font-size="14" font-weight="500" fill="#d5d5d5">Tools bridge</text>
+
+    <rect x="225" y="360" width="450" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="450" y="392" font-size="18">Sandbox</text>
+    <text x="450" y="420" font-size="14" font-weight="500" fill="#d5d5d5">Isolated workspace</text>
+
+    <rect x="225" y="475" width="450" height="55" rx="10" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="450" y="505" font-size="16" font-weight="500" fill="#d5d5d5">Isolated Execution</text>
+  </g>
+</svg>
