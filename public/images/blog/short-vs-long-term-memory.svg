@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" role="img" aria-labelledby="title desc">
+  <title id="title">Short-term vs Long-term Memory</title>
+  <desc id="desc">Short-term memory is thread-scoped conversation history via Checkpointer. Long-term memory is reusable knowledge across threads via Store and MemoryMiddleware.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="480" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Memory Scope in Deep Agents</text>
+
+    <rect x="40" y="70" width="440" height="360" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="260" y="110" font-size="18" fill="#e96a45">Short-term Memory</text>
+    <text x="260" y="150" font-size="14" font-weight="500" fill="#d5d5d5">Conversation history</text>
+    <text x="260" y="185" font-size="14" font-weight="500" fill="#d5d5d5">Single thread</text>
+    <text x="260" y="220" font-size="14" font-weight="500" fill="#d5d5d5">Human / AI / Tool messages</text>
+
+    <rect x="100" y="255" width="320" height="70" rx="8" fill="#222222" stroke="#e96a45" stroke-width="1.5"/>
+    <text x="260" y="285" font-size="15" fill="#e96a45">Checkpointer</text>
+    <text x="260" y="310" font-size="13" font-weight="500" fill="#d5d5d5">Save and restore thread state</text>
+
+    <text x="260" y="380" font-size="13" font-weight="500" fill="#888888">What happened in this chat?</text>
+
+    <rect x="520" y="70" width="440" height="360" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="740" y="110" font-size="18">Long-term Memory</text>
+    <text x="740" y="150" font-size="14" font-weight="500" fill="#d5d5d5">Persistent knowledge</text>
+    <text x="740" y="185" font-size="14" font-weight="500" fill="#d5d5d5">Multiple threads</text>
+    <text x="740" y="220" font-size="14" font-weight="500" fill="#d5d5d5">Preferences, facts, guidelines</text>
+
+    <rect x="580" y="255" width="320" height="70" rx="8" fill="#222222" stroke="#d5d5d5" stroke-width="1.5"/>
+    <text x="740" y="285" font-size="15">MemoryMiddleware</text>
+    <text x="740" y="310" font-size="13" font-weight="500" fill="#d5d5d5">Load files into system prompt</text>
+
+    <text x="740" y="380" font-size="13" font-weight="500" fill="#888888">What should Agent remember later?</text>
+  </g>
+</svg>

@@ -1,0 +1,396 @@
+---
+title: "Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Memory"
+  - "Python"
+date: "2026-12-30"
+thumbnailText: "Deep Agents"
+description: "Short-term Memory với Checkpointer và Long-term Memory với MemoryMiddleware, StoreBackend và namespace trong Deep Agents."
+---
+
+## Introduction
+
+Trong Deep Agents, Memory chia thành hai phạm vi:
+
+- **Short-term Memory** — Lịch sử hội thoại trong một thread
+- **Long-term Memory** — Kiến thức tái sử dụng giữa nhiều threads
+
+Điểm khác biệt quan trọng nhất là **Scope**: dữ liệu thuộc một conversation hay được chia sẻ qua nhiều conversation.
+
+![Short-term Memory dùng Checkpointer; Long-term Memory dùng MemoryMiddleware](/images/blog/short-vs-long-term-memory.svg)
+
+| Scope | Short-term Memory | Long-term Memory |
+|---|---|---|
+| Purpose | Conversation history | Persistent knowledge |
+| Scope | Single thread | Multiple threads |
+| Storage | Checkpointer | Persistent Store / Filesystem |
+| Lifetime | Theo thread | Qua nhiều threads |
+| Content | Human / AI / Tool messages | Preferences, facts, instructions |
+| Mechanism | Checkpointer | MemoryMiddleware |
+
+Ví dụ:
+
+- **Short-term:** User hỏi về React, rồi hỏi tiếp về React Query. Agent cần ngữ cảnh trước đó trong cùng thread.
+- **Long-term:** User thích TypeScript và Tailwind CSS. Agent dùng preference này ở những thread mới.
+
+**Lưu ý:** Checkpointer có thể lưu trong database và tồn tại sau khi app restart. Nó vẫn là short-term memory vì dữ liệu chỉ thuộc về thread tương ứng.
+
+## 1. Short-term Memory
+
+Short-term Memory là lịch sử message đang chạy trong một thread: Human, AI và Tool messages.
+
+### 1.1. Checkpointer
+
+Checkpointer lưu và khôi phục trạng thái của một thread.
+
+Luồng hoạt động:
+
+1. Run bắt đầu — Checkpointer load lịch sử của thread
+2. Message history vào Agent state
+3. Agent xử lý và gọi LLM
+4. Sau mỗi step, trạng thái được lưu lại
+5. Run tiếp theo dùng lại lịch sử đã lưu
+
+```text
+Thread A
+  |
+  |-- Human: What is React?
+  |-- AI: React is a JavaScript library.
+  |-- Human: What is React Query?
+  |-- AI: React Query is a data-fetching library.
+  |
+  v
+Checkpointer
+  |
+  v
+Persist thread state
+```
+
+Một thread khác không tự động chia sẻ message history của Thread A.
+
+### 1.2. Checkpointer và Database
+
+Checkpointer không bắt buộc dùng database. Có thể dùng in-memory khi development, hoặc persistent database khi production.
+
+Điều quan trọng là phân biệt:
+
+- **Persistence** — Dữ liệu có tồn tại sau process restart hay không
+- **Scope** — Dữ liệu thuộc một thread hay chia sẻ giữa nhiều threads
+
+Một Checkpointer dùng database vẫn chỉ quản lý short-term memory.
+
+## 2. Long-term Memory
+
+Long-term Memory lưu thông tin Agent cần nhớ và dùng lại giữa các threads:
+
+- User preferences
+- Project conventions
+- Coding guidelines
+- Frequently used commands
+- Important project facts
+
+Khác short-term memory, long-term memory không gắn với một thread cụ thể.
+
+### 2.1. Mental Model: Memory is Files
+
+Trong Deep Agents, long-term memory là các file trên agent filesystem.
+
+Ví dụ `/memories/AGENTS.md`:
+
+```markdown
+# Project Guidelines
+
+## Code Style
+- Use type annotations
+- Prefer pathlib.Path for file operations
+
+## Workflow
+- Run tests with: uv run pytest
+```
+
+Agent dùng filesystem tools có sẵn để đọc và cập nhật memory — đặc biệt `edit_file`. Không cần memory API riêng.
+
+### 2.2. Enable Memory
+
+Khai báo memory files qua tham số `memory` của `create_deep_agent()`:
+
+```python
+agent = create_deep_agent(
+    model=model,
+    memory=["/memories/AGENTS.md"],
+)
+```
+
+**Quan trọng:** Nếu không truyền `memory=[...]`, file vẫn có thể tồn tại trong backend nhưng nội dung không được tự động load vào system prompt như agent memory.
+
+## 3. MemoryMiddleware
+
+Khi truyền `memory=[...]`, Deep Agents tự động tạo `MemoryMiddleware`. Middleware load và inject memory vào Agent.
+
+![MemoryMiddleware load file, ghi vào state, inject agent_memory rồi gọi LLM](/images/blog/memory-middleware-flow.svg)
+
+<StepSlider>
+
+<Step>
+
+**Memory Loading Flow**
+
+Mỗi khi một run bắt đầu, MemoryMiddleware:
+
+1. Load các memory files đã cấu hình từ backend
+2. Lưu nội dung vào Agent state
+3. Kết hợp nội dung memory
+4. Inject vào system prompt trong block `<agent_memory>` trên mỗi model call trong run đó
+
+```text
+Agent Run
+    |
+    v
+MemoryMiddleware
+    |
+    v
+Load memory files
+    |
+    v
+Agent State
+    |
+    v
+Inject <agent_memory>
+    |
+    v
+System Prompt
+    |
+    v
+LLM
+```
+
+LLM không truy cập Store hay Checkpointer trực tiếp. LLM chỉ nhận messages và memory đã được đưa vào context.
+
+</Step>
+
+<Step>
+
+**Memory Update Flow**
+
+MemoryMiddleware cũng bổ sung instructions để Agent biết khi nào nên lưu thông tin mới.
+
+```text
+User:
+Remember: the team switched to ruff for linting.
+
+Agent:
+edit_file(
+    "/memories/AGENTS.md",
+    ...
+)
+```
+
+Luồng:
+
+1. User cung cấp thông tin cần ghi nhớ
+2. Agent xác định thông tin hữu ích cho tương lai
+3. Agent gọi `edit_file`
+4. Memory file được cập nhật trong backend
+5. Thread mới có thể load nội dung đã cập nhật
+
+</Step>
+
+<Step>
+
+**Memory Refresh**
+
+Memory được load khi thread bắt đầu và lưu trong state của thread đó.
+
+Khi Agent cập nhật memory file, block `<agent_memory>` **không** tự động đổi ngay trong thread hiện tại.
+
+Muốn thấy nội dung mới:
+
+- Bắt đầu một thread mới; hoặc
+- Chạy không dùng checkpointer
+
+</Step>
+
+</StepSlider>
+
+## 4. Implementing Long-term Memory
+
+Ví dụ dùng `CompositeBackend`, `StateBackend` và `StoreBackend`.
+
+![CompositeBackend route /memories sang StoreBackend, path khác sang StateBackend](/images/blog/memory-composite-backend.svg)
+
+<StepSlider>
+
+<Step>
+
+**Create agent with CompositeBackend**
+
+```python
+from deepagents.backends import (
+    CompositeBackend,
+    StateBackend,
+    StoreBackend,
+)
+
+from langgraph.store.memory import InMemoryStore
+
+
+# Create persistent store
+store = InMemoryStore()
+
+
+# Define memory namespace
+def memory_namespace(runtime):
+    user_id = runtime.context["user_id"]
+    workspace_id = runtime.context["workspace_id"]
+
+    return ("memory", workspace_id, user_id)
+
+
+# Create agent
+agent = create_deep_agent(
+    model=model,
+
+    backend=CompositeBackend(
+        default=StateBackend(),
+
+        routes={
+            "/memories/": StoreBackend(
+                namespace=memory_namespace
+            ),
+        },
+    ),
+
+    store=store,
+
+    memory=["/memories/AGENTS.md"],
+)
+```
+
+</Step>
+
+<Step>
+
+**Execution Flow**
+
+Khi Agent truy cập `/memories/AGENTS.md`:
+
+```text
+Agent Filesystem
+       |
+       v
+CompositeBackend
+       |
+       |-- /memories/*
+       |       |
+       |       v
+       |   StoreBackend
+       |       |
+       |       v
+       |   Namespace
+       |       |
+       |       v
+       |   InMemoryStore
+       |
+       |
+       |-- Other paths
+               |
+               v
+          StateBackend
+               |
+               v
+           Agent State
+```
+
+- `CompositeBackend` — Chọn backend theo path
+- `StateBackend` — Temporary files
+- `StoreBackend` — Memory files
+- `InMemoryStore` — Key/value thực tế
+- `namespace` — Memory thuộc về ai hoặc workspace nào
+
+</Step>
+
+<Step>
+
+**InMemoryStore vs Production Store**
+
+`InMemoryStore()` chỉ phù hợp development. Dữ liệu nằm trong process memory và mất khi restart.
+
+Production cần persistent Store (và Checkpointer persistent nếu cần lưu thread history).
+
+`store=` và `checkpointer` là hai cơ chế độc lập, phục vụ hai loại dữ liệu khác nhau.
+
+</Step>
+
+</StepSlider>
+
+## 5. Memory Namespace and Scoping
+
+Namespace quyết định Agent nào truy cập được memory nào — phần quan trọng khi thiết kế multi-user hoặc multi-tenant Agent.
+
+```python
+def memory_namespace(runtime):
+    user_id = runtime.context["user_id"]
+    workspace_id = runtime.context["workspace_id"]
+
+    return ("memory", workspace_id, user_id)
+```
+
+Namespace trả về:
+
+```python
+("memory", "acme", "u_123")
+```
+
+Store dùng namespace này để xác định vùng dữ liệu cần truy cập.
+
+### 5.1. Common Namespace Patterns
+
+| Scope | Namespace | Use case |
+|---|---|---|
+| Shared Assistant | `("memory", assistant_id)` | Tất cả users chia sẻ memory |
+| User Memory | `("memory", user_id)` | Memory riêng của user |
+| Workspace Memory | `("memory", workspace_id)` | Chia sẻ conventions trong team |
+| User within Workspace | `("memory", workspace_id, user_id)` | Memory riêng của user trong workspace |
+| Assistant + User | `("memory", assistant_id, user_id)` | Memory riêng theo từng assistant |
+
+### 5.2. Namespace Isolation
+
+Hai users cùng workspace:
+
+```text
+User A
+  |
+  v
+("memory", "workspace_1", "user_A")
+  |
+  v
+Memory A
+
+
+User B
+  |
+  v
+("memory", "workspace_1", "user_B")
+  |
+  v
+Memory B
+```
+
+Hai users có memory riêng dù cùng workspace. Store matching namespace chính xác:
+
+```python
+("memory", "support-bot")
+```
+
+và:
+
+```python
+("memory", "support-bot", "u_123")
+```
+
+là hai namespace độc lập — không tự động kế thừa hay truy cập lẫn nhau.
+
+**Security:** Private user memory trong namespace dùng chung có thể bị user khác đọc. Workspace conventions trong namespace riêng từng user thì team không chia sẻ được kiến thức chung. Cần xác định đúng scope trước khi triển khai.
