@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="title desc">
+  <title id="title">Offloading Large Content</title>
+  <desc id="desc">FilesystemMiddleware saves large tool results or human messages to filesystem and leaves a preview plus file reference in context.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="500" fill="#222222"/>
+
+  <line x1="280" y1="160" x2="360" y2="160" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="640" y1="120" x2="720" y2="90" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="640" y1="200" x2="720" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="860" y1="320" x2="860" y2="370" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <rect x="40" y="100" width="240" height="120" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="160" y="145" font-size="18">Large Input</text>
+    <text x="160" y="175" font-size="13" font-weight="500" fill="#d5d5d5">Tool result / Human msg</text>
+    <text x="160" y="200" font-size="13" font-weight="500" fill="#d5d5d5">20k+ or 50k+ tokens</text>
+
+    <rect x="360" y="100" width="280" height="120" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="150" font-size="18">FilesystemMiddleware</text>
+    <text x="500" y="185" font-size="13" font-weight="500" fill="#d5d5d5">Intercept and offload</text>
+
+    <rect x="720" y="40" width="240" height="100" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="840" y="80" font-size="16">Filesystem</text>
+    <text x="840" y="110" font-size="12" font-weight="500" fill="#d5d5d5">Full content saved</text>
+
+    <rect x="720" y="200" width="240" height="120" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="840" y="245" font-size="16">Context Window</text>
+    <text x="840" y="275" font-size="12" font-weight="500" fill="#d5d5d5">Preview + file path</text>
+    <text x="840" y="300" font-size="12" font-weight="500" fill="#d5d5d5">Truncated lines</text>
+
+    <rect x="720" y="370" width="240" height="80" rx="10" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="840" y="405" font-size="15">read_file</text>
+    <text x="840" y="430" font-size="12" font-weight="500" fill="#d5d5d5">offset + limit</text>
+
+    <text x="160" y="290" font-size="14" font-weight="500" fill="#d5d5d5">Tool Result ~20k tokens</text>
+    <text x="160" y="320" font-size="14" font-weight="500" fill="#d5d5d5">Human Message ~50k tokens</text>
+    <text x="160" y="370" font-size="14" font-weight="500" fill="#888888">/large_tool_results/</text>
+    <text x="160" y="400" font-size="14" font-weight="500" fill="#888888">/conversation_history/</text>
+  </g>
+</svg>

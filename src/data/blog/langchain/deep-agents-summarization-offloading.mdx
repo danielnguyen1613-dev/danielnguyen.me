@@ -1,0 +1,462 @@
+---
+title: "Summarization & Offloading"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "Context"
+  - "Python"
+date: "2026-12-28"
+thumbnailText: "Deep Agents"
+description: "SummarizationMiddleware và FilesystemMiddleware Offloading để quản lý Context Window trong Deep Agents."
+---
+
+## Introduction
+
+Khi xây dựng AI Agent chạy lâu, thách thức lớn nhất thường là quản lý **Context Window**.
+
+Context Window là giới hạn token model xử lý được trong một lần gọi. Mỗi Human Message, AI Message, Tool Call, Tool Result và System Prompt đều chiếm chỗ trong bình chứa này.
+
+Ví dụ một Coding Agent có thể:
+
+1. Đọc source code
+2. Phân tích cấu trúc thư mục
+3. Tìm bug
+4. Đọc hàng trăm file
+5. Chạy test
+6. Chỉnh sửa code
+7. Tiếp tục trao đổi với người dùng
+
+Nếu đưa toàn bộ lịch sử và dữ liệu vào context, Agent sẽ gặp:
+
+- Context Window bị đầy
+- Chi phí token tăng
+- Model phải xử lý thông tin không còn cần thiết
+- Thông tin quan trọng có thể bị mất khi vượt giới hạn
+
+Deep Agents giải quyết bằng hai cơ chế:
+
+| Mechanism | Responsibility |
+|---|---|
+| Summarization | Tóm tắt message cũ trong conversation |
+| Offloading | Lưu nội dung lớn vào filesystem, chỉ giữ preview và file reference |
+
+![Deep Agent quản lý Context Window bằng Summarization và Offloading](/images/blog/context-management-overview.svg)
+
+Hai cơ chế chạy ở thời điểm khác nhau, nhưng cùng một mục tiêu: **giữ Context Window gọn mà vẫn truy cập được thông tin cần thiết.**
+
+## 1. Summarization
+
+### 1.1. Summarization là gì?
+
+Summarization tóm tắt message cũ trong conversation thành một summary block.
+
+Khi context đạt ngưỡng, middleware sẽ:
+
+1. Kiểm tra tổng token
+2. Phát hiện khi đạt threshold
+3. Xác định keep cutoff
+4. Giữ message gần đây
+5. Tóm tắt message cũ
+6. Thay phần cũ bằng summary block
+
+Theo cấu hình mặc định trong bài học, middleware kích hoạt khi context đạt **85%** giới hạn token của model.
+
+### 1.2. Summarization Workflow
+
+Trước khi summarization:
+
+```text
+CONTEXT WINDOW
+
+Human: What do you remember?
+AI: The capital is Paris.
+Human: Capital of France?
+
+--- Keep Cutoff ---
+
+AI: Caching reads should help.
+Human: I've built a cache...
+AI: Nice to meet you, Alex!
+Human: I'm Alex, at Acme...
+Human: Our query times are slow.
+AI: What can I help with today?
+```
+
+Sau khi `SummarizationMiddleware` chạy:
+
+```text
+CONTEXT WINDOW
+
+--- Summary ---
+- Session intent
+- Key facts
+- Decisions
+- Next steps
+
+--- Keep Cutoff ---
+
+AI: Caching reads should help.
+Human: I've built a cache...
+AI: Nice to meet you, Alex!
+```
+
+Message gần đây được giữ nguyên. Message cũ được thay bằng summary block.
+
+![Summarization: message cũ thành Summary, message gần đây được giữ](/images/blog/summarization-workflow.svg)
+
+**Điểm quan trọng:** Summary không chỉ xóa history. Message cũ được lưu vào filesystem để Agent đọc lại khi cần.
+
+### 1.3. Summary chứa gì?
+
+Middleware gọi LLM riêng để tạo summary. Structured prompt yêu cầu bốn nhóm:
+
+| Information | Description |
+|---|---|
+| Session intent | Mục tiêu người dùng đang làm |
+| Key facts & decisions | Thông tin và quyết định quan trọng |
+| Artifacts | File hoặc resource đã tạo/chỉnh sửa |
+| Next steps | Việc còn cần làm |
+
+Ví dụ:
+
+```text
+Σ Summary
+
+Session intent:
+Build a distributed cache.
+
+Key facts:
+- User's name is Alex.
+- Works at Acme Corp.
+- Has been building a distributed cache
+  for three months.
+
+Decisions:
+- Cache reads to improve performance.
+
+Artifacts:
+- Cache implementation files.
+
+Next steps:
+- Continue optimizing query performance.
+```
+
+Summary được inject vào phần đầu message gần đây dưới dạng `HumanMessage`, kèm đường dẫn tới file history để Agent dùng `read_file` khi cần chi tiết.
+
+### 1.4. Summarization lần thứ hai
+
+Summarization không chỉ chạy một lần. Khi context lại đạt ~85%, middleware summarization lần nữa:
+
+```text
+Previous Summary
+       +
+New old messages
+       |
+       v
+New Combined Summary
+```
+
+Summary trước đó được xem như message cũ bình thường — không có xử lý đặc biệt. Nó được kết hợp với message vượt keep cutoff để tạo summary mới.
+
+Quá trình có thể lặp nhiều lần, giúp Agent duy trì conversation dài mà không nhét toàn bộ history vào context.
+
+### 1.5. Conversation gốc lưu ở đâu?
+
+Message được summarization lưu vào filesystem.
+
+Trong các phiên bản mới hơn:
+
+```text
+/conversation_history/{session_id}.md
+```
+
+Với Python Deep Agents 0.7.0 (lab):
+
+```text
+/conversation_history/{thread_id}.md
+```
+
+Session ID do middleware tạo nội bộ. Summary message chứa đường dẫn tới file history.
+
+Khi cần chi tiết:
+
+```python
+read_file(
+    file_path="/conversation_history/{thread_id}.md"
+)
+```
+
+Nên đọc từng phần thay vì tải cả file vào context.
+
+## 2. Implementing Summarization in Python
+
+<StepSlider>
+
+<Step>
+
+**Configure the context window**
+
+Demo override Context Window xuống 700 tokens để dễ quan sát Summarization:
+
+```python
+from models import model
+
+model.profile = {
+    **model.profile,
+    "max_input_tokens": 700
+}
+```
+
+Với threshold 85%: `700 × 85% = 595 tokens`. Middleware có thể kích hoạt quanh mức này.
+
+Phải truyền **model object**. Nếu truyền model string, profile override có thể bị mất khi model được khởi tạo lại.
+
+```python
+create_deep_agent(model=model)  # correct
+```
+
+</Step>
+
+<Step>
+
+**Create the agent**
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+
+agent = create_deep_agent(
+    model=model,
+    checkpointer=MemorySaver(),
+    system_prompt=(
+        "You are a helpful assistant. "
+        "Keep every response to one sentence."
+    ),
+)
+```
+
+- `model` — model Agent dùng
+- `checkpointer` — lưu state giữa các lần invoke
+- `system_prompt` — hành vi Agent
+
+`SummarizationMiddleware` đã nằm trong middleware stack của Deep Agents.
+
+</Step>
+
+<Step>
+
+**Why do we need a checkpointer?**
+
+Lab gọi nhiều lần `ainvoke()`. History chỉ tích lũy nếu có checkpointer và cùng `thread_id`:
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "conversation-001"
+    }
+}
+
+result = await agent.ainvoke(
+    {
+        "messages": [
+            {"role": "user", "content": "My name is Alex."}
+        ]
+    },
+    config=config,
+)
+```
+
+Các lần gọi sau phải dùng cùng config.
+
+</Step>
+
+<Step>
+
+**Custom summarization threshold**
+
+Trong Deep Agents 0.7.0, cấu hình threshold bằng `trigger`:
+
+```python
+trigger=("fraction", 0.5)  # 50% thay vì 85% mặc định
+```
+
+| Threshold | Context Window | Trigger |
+|---|---:|---:|
+| 85% | 200,000 | 170,000 tokens |
+| 50% | 200,000 | 100,000 tokens |
+| 75% | 200,000 | 150,000 tokens |
+
+</Step>
+
+</StepSlider>
+
+## 3. Offloading
+
+### 3.1. Offloading là gì?
+
+Summarization xử lý conversation quá dài. Offloading xử lý một input đơn lẻ đã quá lớn.
+
+Ví dụ một Tool Result:
+
+```text
+Tool: database_query
+
+Result:
+- 1,000 database records
+- 500 search results
+- 1,800 lines of SQL output
+- Large generated code
+```
+
+Conversation còn ngắn nhưng một kết quả lớn đã chiếm phần lớn context.
+
+**Offloading** lưu nội dung lớn vào filesystem và thay nội dung inline bằng preview + file reference. Deep Agents dùng `FilesystemMiddleware` để làm việc này tự động.
+
+![Offloading: nội dung lớn vào filesystem, context chỉ giữ preview và path](/images/blog/offloading-preview.svg)
+
+### 3.2. Tool Result Offloading
+
+Khi Tool Result vượt khoảng **20,000 tokens**, middleware:
+
+1. Intercept Tool Result
+2. Ghi toàn bộ kết quả vào filesystem
+3. Thay ToolMessage bằng preview ngắn
+4. Cung cấp file path để Agent đọc khi cần
+
+Ví dụ kết quả SQL 1,830 dòng được lưu tại:
+
+```text
+/large_tool_results/<tool_call_id>
+```
+
+Model chỉ nhận nội dung dạng:
+
+```text
+Tool result too large.
+
+The result of this tool call was saved at:
+
+/large_tool_results/<tool_call_id>
+
+Preview:
+
+1 | SELECT id, name, email FROM users ...
+2 | Alice, alice@example.com
+3 | Bob, bob@example.com
+4 | Carol, carol@example.com
+5 | Dave, dave@example.com
+
+... [1823 lines truncated] ...
+
+1828 | Zara, zara@example.com
+1829 | Zoe, zoe@example.com
+1830 | ...
+```
+
+Model không cần xử lý cả 1,830 dòng ngay.
+
+### 3.3. Reading Offloaded Results
+
+Khi cần chi tiết, Agent dùng `read_file` theo từng phần:
+
+```python
+read_file(
+    file_path="/large_tool_results/<tool_call_id>",
+    offset=100,
+    limit=50,
+)
+```
+
+- `file_path` — đường dẫn dữ liệu đã offload
+- `offset` — vị trí bắt đầu
+- `limit` — số dòng muốn đọc
+
+Agent truy xuất theo nhu cầu thay vì tải tất cả vào context.
+
+### 3.4. Tools bị loại trừ khỏi offloading
+
+| Tool | Reason |
+|---|---|
+| `ls` | Output tương đối nhỏ |
+| `glob` | Có giới hạn output riêng |
+| `grep` | Có truncation riêng |
+| `read_file` | Đọc lại file đã truncate không giúp |
+| `edit_file` | Thường trả confirmation ngắn |
+| `write_file` | Thường trả confirmation ngắn |
+
+## 4. Human Message Offloading
+
+Offloading cũng áp dụng cho Human Message rất lớn, ví dụ:
+
+- Tài liệu kỹ thuật dài
+- Transcript hàng trăm trang
+- Source code dump
+- Dữ liệu lớn cần phân tích
+
+Khi Human Message vượt khoảng **50,000 tokens**, `FilesystemMiddleware`:
+
+1. Intercept nội dung người dùng
+2. Lưu toàn bộ vào filesystem
+3. Thay nội dung inline bằng preview
+4. Cung cấp file reference
+
+Đường dẫn:
+
+```text
+/conversation_history/
+```
+
+Agent dùng `read_file` để lấy nội dung đầy đủ khi cần.
+
+| Criteria | Tool Result | Human Message |
+|---|---|---|
+| Trigger | ~20,000 tokens | ~50,000 tokens |
+| Source | Tool output | User input |
+| Storage | `/large_tool_results/` | `/conversation_history/` |
+| Context | Preview + file reference | Preview + file reference |
+| Retrieval | `read_file` | `read_file` |
+
+Cả hai đều qua `FilesystemMiddleware` và ghi qua backend Agent đang dùng.
+
+## 5. Summarization vs Offloading
+
+| Criteria | Summarization | Offloading |
+|---|---|---|
+| Main purpose | Giảm kích thước message history | Giảm kích thước nội dung lớn |
+| Trigger | Context đạt threshold | Một input vượt size threshold |
+| Default threshold | 85% context window | ~20k / ~50k tokens |
+| Processing | LLM tạo summary | Lưu dữ liệu vào filesystem |
+| Context replacement | Summary block | Preview + file reference |
+| Original data | Conversation history file | Full content file |
+| Retrieval | `read_file` | `read_file` |
+
+**Khi dùng Summarization**
+
+Conversation đã kéo dài nhiều lượt:
+
+```text
+User: Analyze my project.
+Agent: ...
+User: Fix the authentication bug.
+Agent: ...
+User: Optimize the API.
+Agent: ...
+User: Write unit tests.
+Agent: ...
+```
+
+Khi context gần đầy, Agent cần giữ mục tiêu, quyết định và thông tin quan trọng từ các lượt trước.
+
+**Khi dùng Offloading**
+
+Một Tool hoặc Human Message quá lớn:
+
+```text
+User: Analyze this 100,000-line log file.
+
+Agent:
+- Stores full log in filesystem.
+- Receives a short preview.
+- Reads relevant sections on demand.
+- Analyzes the requested errors.
+```
