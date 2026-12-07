@@ -111,79 +111,30 @@ Lưu ý:
 
 ## 3. Development Workflow
 
-<StepSlider>
+Workflow của Managed Agents gói trong vài lệnh `mda`:
 
-<Step>
-
-**Initialize**
+| Step | Command | Mục đích |
+|---|---|---|
+| Initialize | `mda init research-assistant` | Tạo project structure |
+| Implement | — | Viết `agent.py`, `instructions.md`, skills và sandbox |
+| Local development | `mda dev` | Compile và chạy local LangGraph server |
+| Local testing | `mda chat` | Chat với agent trong terminal |
+| Deploy | `mda deploy .` | Đưa agent lên Managed Runtime |
 
 ```bash
 mda init research-assistant
-```
+cd research-assistant
 
-Tạo project structure.
+# implement agent.py, instructions.md, skills/, sandbox/
 
-</Step>
-
-<Step>
-
-**Implement**
-
-Viết `agent.py`, `instructions.md`, skills và sandbox configuration.
-
-</Step>
-
-<Step>
-
-**Local development**
-
-```bash
 mda dev
-```
-
-Compile project và chạy local LangGraph dev server.
-
-</Step>
-
-<Step>
-
-**Local testing**
-
-```bash
 mda chat
-```
-
-Tương tác với agent trực tiếp từ terminal.
-
-</Step>
-
-<Step>
-
-**Deploy**
-
-```bash
 mda deploy .
 ```
 
-Deploy agent lên Managed Runtime.
+`mda deploy .` có thể chạy lại nhiều lần. Khi đổi tools, model, instructions, skills hoặc sandbox, chạy lại lệnh này để cập nhật deployment hiện tại — không cần tạo deployment mới.
 
-</Step>
-
-</StepSlider>
-
-### Deploy nhiều lần
-
-`mda deploy .` không chỉ dùng một lần.
-
-Khi thay đổi tools, model, instructions, skills hoặc sandbox configuration, chỉ cần chạy lại:
-
-```bash
-mda deploy .
-```
-
-Deployment hiện tại được cập nhật tại chỗ — không cần tạo deployment mới mỗi lần.
-
-## 4. Managed Runtime cung cấp những gì?
+### Managed Runtime cung cấp những gì?
 
 Managed Agents chạy trên hosted runtime xây trên LangSmith.
 
@@ -198,46 +149,3 @@ Managed Agents chạy trên hosted runtime xây trên LangSmith.
 | Schedules | Lên lịch thực thi |
 
 Bạn không cần tự dựng server và toàn bộ deployment infrastructure.
-
-## 5. Example Project: DVD Rental Analyst
-
-Bài học tiếp theo triển khai agent `dvd-rental-analyst` dưới dạng Slack Bot.
-
-Tham khảo cảm hứng: [Meet Ramp Research: Our Agentic Data Analyst](https://engineering.ramp.com/post/meet-ramp-research).
-
-Agent có thể:
-
-1. Nhận câu hỏi business qua Slack
-2. Viết SQL để truy vấn database
-3. Dùng Python để phân tích dữ liệu
-4. Chạy code trên sandbox chứa bản sao Sakila database
-5. Tạo Quarterly Business Review (QBR) khi được yêu cầu
-
-Đây là ví dụ thực tế kết hợp nhiều capabilities đã học:
-
-- **Tools** — Gọi chức năng bên ngoài
-- **Code Execution** — Chạy SQL/Python
-- **Sandbox** — Cô lập môi trường thực thi
-- **Skills** — Kiến thức và workflow chuyên biệt
-- **Managed Runtime** — Host và vận hành agent
-
-## 6. Những điểm cần ghi nhớ
-
-| Concept | Ý nghĩa |
-|---|---|
-| Managed Agents | Nền tảng triển khai Deep Agents |
-| `mda init` | Khởi tạo project |
-| `agent.py` | Định nghĩa agent |
-| `instructions.md` | System prompt |
-| `skills/` | Các kỹ năng của agent |
-| `sandbox/` | Cấu hình môi trường thực thi |
-| `define_deep_agent` | Định nghĩa Managed Agent |
-| `mda dev` | Chạy local |
-| `mda chat` | Test agent qua terminal |
-| `mda deploy .` | Deploy hoặc update agent |
-
-**Kết luận:** Deep Agents giúp bạn xây agent có nhiều khả năng; Managed Agents giúp đưa agent đó lên production mà không phải tự quản lý toàn bộ infrastructure.
-
-Tài liệu chính thức: [Managed Agents Documentation](https://docs.langchain.com/langsmith/managed-deep-agents).
-
-**Một điểm cần phân biệt:** Managed Agents không thay thế Deep Agents. Nó là lớp managed deployment/runtime bổ sung. Bạn vẫn chịu trách nhiệm thiết kế instructions, tools, skills và logic nghiệp vụ.
