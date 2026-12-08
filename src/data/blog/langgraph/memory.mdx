@@ -1,0 +1,223 @@
+---
+title: "Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Checkpointing"
+  - "Python"
+date: "2027-01-04"
+thumbnailText: "LangGraph"
+description: "Memory trong LangGraph: Checkpointing, Threads, Supersteps và Short-term vs Long-term persistence."
+---
+
+Trong LangGraph, **Memory** giúp Graph lưu trạng thái thực thi, khôi phục workflow và tiếp tục công việc mà không phải chạy lại từ đầu.
+
+Phần này nói về **Short-term Memory qua Checkpointing** — không phải Long-term Memory của AI Agent.
+
+Bốn khái niệm cần nắm:
+
+1. Supersteps
+2. State
+3. Checkpoints
+4. Threads
+
+![Thread nhóm Checkpoints; mỗi Checkpoint là snapshot của State](/images/blog/langgraph-memory-overview.svg)
+
+| Component | Responsibility |
+|---|---|
+| State | Dữ liệu hiện tại của Graph |
+| Checkpoint | Bản lưu State tại một thời điểm |
+| Thread | Nhóm Checkpoints của cùng một execution |
+| Checkpointer | Cơ chế lưu và khôi phục Checkpoints |
+
+## 1. Checkpointing hoạt động như thế nào?
+
+Khi gọi Graph mà không cấu hình lưu trữ, trạng thái thực thi không tự duy trì giữa các lần invoke độc lập.
+
+Checkpointer giải quyết việc đó. Nó lưu State thành Checkpoint trong lúc Graph chạy, nhờ vậy bạn có thể:
+
+- Khôi phục sau lỗi
+- Tiếp tục từ trạng thái trước
+- Quay lại trạng thái cũ (Time Travel)
+- Giữ State ngay cả khi Graph không còn chạy
+
+LangGraph lưu State theo từng **Superstep** — đơn vị thực thi có một hoặc nhiều Nodes.
+
+![Mỗi Superstep chạy Node, cập nhật State, rồi lưu Checkpoint](/images/blog/langgraph-superstep-checkpoint.svg)
+
+Checkpoint là snapshot của Graph State tại một thời điểm — không phải bản ghi riêng cho từng cuộc hội thoại, cũng không phải bản sao toàn bộ database.
+
+**Thread** nhóm các Checkpoint thuộc cùng một quá trình thực thi. Trong chat app, mỗi conversation thường gắn một `thread_id`. Dùng lại `thread_id` thì LangGraph lấy State đã lưu; đổi `thread_id` thì bắt đầu Thread mới.
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "user-123"
+    }
+}
+```
+
+## 2. Implement Checkpointer
+
+Ba việc cần làm: tạo Checkpointer, đăng ký khi compile Graph, truyền `thread_id` khi invoke.
+
+`InMemorySaver` lưu trong RAM — hợp để học và prototype. Dữ liệu mất khi process kết thúc.
+
+<StepSlider>
+
+<Step>
+
+**Define State và Node**
+
+```python
+from typing import Annotated
+from typing_extensions import TypedDict
+import operator
+
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+
+
+class State(TypedDict):
+    messages: Annotated[list[str], operator.add]
+    reply: str
+
+
+def chatbot(state: State):
+    messages = state["messages"]
+    return {
+        "reply": (
+            f"I received {len(messages)} messages. "
+            f"Latest: {messages[-1]}"
+        )
+    }
+```
+
+`operator.add` nối message mới vào list hiện có.
+
+</Step>
+
+<Step>
+
+**Compile với Checkpointer**
+
+```python
+checkpointer = InMemorySaver()
+
+builder = StateGraph(State)
+builder.add_node("chatbot", chatbot)
+builder.add_edge(START, "chatbot")
+builder.add_edge("chatbot", END)
+
+graph = builder.compile(
+    checkpointer=checkpointer
+)
+```
+
+Chỉ cần truyền Checkpointer lúc compile — LangGraph tự quản lý lưu và khôi phục.
+
+</Step>
+
+<Step>
+
+**Invoke với thread_id**
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "conversation-001"
+    }
+}
+
+result1 = graph.invoke(
+    {
+        "messages": ["Hello, my name is Viet"],
+        "reply": ""
+    },
+    config
+)
+
+result2 = graph.invoke(
+    {
+        "messages": ["What is my name?"],
+        "reply": ""
+    },
+    config
+)
+
+print(result2["messages"])
+print(result2["reply"])
+```
+
+Lần invoke thứ hai chỉ truyền message mới, nhưng LangGraph vẫn khôi phục State của Thread và ghép message mới vào. Đó là Short-term Memory.
+
+</Step>
+
+</StepSlider>
+
+## 3. Lợi ích thực tế
+
+Checkpointing mang lại vài khả năng quan trọng:
+
+**Fault Recovery** — Workflow lỗi thì resume từ Checkpoint gần nhất, không phải chạy lại toàn bộ.
+
+**Time Travel** — Quay lại Checkpoint cũ để debug, kiểm tra State từng bước, hoặc thử hướng xử lý khác.
+
+**Persistent State** — Với Checkpointer dùng database, State sống lâu hơn process đang chạy.
+
+**Resume anytime** — Nền tảng cho long-running Agents, Human-in-the-loop, multi-turn chat, và workflow chờ phê duyệt.
+
+Trong production, đừng dựa vào `InMemorySaver`.
+
+| Criteria | InMemorySaver | PostgresSaver |
+|---|---|---|
+| Storage | RAM | PostgreSQL |
+| Process restart | Mất dữ liệu | Có thể khôi phục |
+| Development | Phù hợp | Phù hợp |
+| Production | Không khuyến nghị | Phù hợp |
+
+```python
+from langgraph.checkpoint.postgres import PostgresSaver
+
+DB_URI = "postgresql://user:password@localhost:5432/agents"
+
+with PostgresSaver.from_conn_string(DB_URI) as checkpointer:
+    checkpointer.setup()
+
+    graph = builder.compile(
+        checkpointer=checkpointer
+    )
+```
+
+`setup()` tạo schema cần thiết. Ví dụ trên dùng context manager; app server chạy lâu cần quản lý Checkpointer và connection pool theo lifecycle của ứng dụng.
+
+## 4. Short-term vs Long-term Memory
+
+LangGraph có hai cơ chế Persistence khác nhau.
+
+| Criteria | Short-term | Long-term |
+|---|---|---|
+| Mechanism | Checkpointer | Store |
+| Scope | Thread | Cross-thread |
+| Data | Conversation State | Preferences, facts |
+| Access | `thread_id` | Namespace + key |
+| Purpose | Continuity trong hội thoại | Kiến thức dùng lại giữa các hội thoại |
+
+Ví dụ: Thread A hỏi về React, Thread B hỏi về Python. Short-term Memory giữ ngữ cảnh trong từng cuộc hội thoại. Long-term Memory có thể nhớ user là Senior Frontend Developer ngay cả khi mở Thread mới.
+
+Phần Long-term Memory (Store, Namespace, Scoping) nằm ngoài phạm vi Checkpointing cơ bản — xem thêm trong tài liệu Persistence của LangGraph.
+
+## Takeaway
+
+- **State** chứa data hiện tại
+- **Checkpoint** là snapshot của State
+- **Checkpointer** quản lý persistence
+- **Thread** nhóm các Checkpoint
+- **Store** phục vụ Long-term Memory xuyên Thread
+
+Dùng `InMemorySaver` khi học. Dùng database Checkpointer khi production. Gán và tái sử dụng `thread_id` đúng conversation. Đừng dùng Checkpointer thay cho Store.
+
+Tài liệu: [Persistence](https://docs.langchain.com/oss/python/langgraph/persistence), [Add Memory](https://docs.langchain.com/oss/python/langgraph/add-memory).
+
+Thứ tự học tiếp theo hợp lý: Interrupts (HITL với Checkpointing) → Long-term Memory (Store) → Time Travel.
