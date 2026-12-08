@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">LangGraph Application Structure</title>
+  <desc id="desc">Application packages graphs, langgraph.json, dependencies, and environment variables.</desc>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">LangGraph Application</text>
+
+    <rect x="40" y="80" width="220" height="280" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="150" y="130" font-size="16" fill="#e96a45">Graphs</text>
+    <text x="150" y="175" font-size="13" font-weight="500" fill="#d5d5d5">State</text>
+    <text x="150" y="210" font-size="13" font-weight="500" fill="#d5d5d5">Nodes</text>
+    <text x="150" y="245" font-size="13" font-weight="500" fill="#d5d5d5">Edges</text>
+    <text x="150" y="300" font-size="12" font-weight="500" fill="#888888">Workflow logic</text>
+
+    <rect x="280" y="80" width="220" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="390" y="130" font-size="16">langgraph.json</text>
+    <text x="390" y="175" font-size="13" font-weight="500" fill="#d5d5d5">graphs</text>
+    <text x="390" y="210" font-size="13" font-weight="500" fill="#d5d5d5">dependencies</text>
+    <text x="390" y="245" font-size="13" font-weight="500" fill="#d5d5d5">env</text>
+    <text x="390" y="300" font-size="12" font-weight="500" fill="#888888">App config</text>
+
+    <rect x="520" y="80" width="220" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="630" y="130" font-size="16">Dependencies</text>
+    <text x="630" y="175" font-size="13" font-weight="500" fill="#d5d5d5">requirements.txt</text>
+    <text x="630" y="210" font-size="13" font-weight="500" fill="#d5d5d5">or pyproject.toml</text>
+    <text x="630" y="300" font-size="12" font-weight="500" fill="#888888">Packages</text>
+
+    <rect x="760" y="80" width="200" height="280" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="860" y="130" font-size="16">.env</text>
+    <text x="860" y="175" font-size="13" font-weight="500" fill="#d5d5d5">API keys</text>
+    <text x="860" y="210" font-size="13" font-weight="500" fill="#d5d5d5">Secrets</text>
+    <text x="860" y="300" font-size="12" font-weight="500" fill="#888888">Local only</text>
+  </g>
+</svg>

@@ -1,0 +1,224 @@
+---
+title: "Application Structure"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Application"
+  - "CLI"
+  - "Python"
+date: "2027-01-06"
+thumbnailText: "LangGraph"
+description: "Cấu trúc LangGraph Application: langgraph.json, dependencies, .env, langgraph dev và Agent Server."
+---
+
+Một **LangGraph Application** đóng gói Graph cùng cấu hình, dependencies và environment variables để chạy bằng LangGraph Server hoặc deploy production.
+
+Graph mới chỉ là phần logic. Application Structure mới biến Graph thành app chạy được.
+
+![Application gồm Graphs, langgraph.json, dependencies và .env](/images/blog/langgraph-app-structure.svg)
+
+Thường gồm bốn thứ:
+
+1. Graph definitions
+2. `langgraph.json`
+3. Dependency file
+4. Environment variables
+
+## 1. Project layout
+
+Một cấu trúc Python phổ biến:
+
+```text
+my-app/
+  my_agent/
+    utils/
+      tools.py
+      nodes.py
+      state.py
+    agent.py
+  .env
+  requirements.txt
+  langgraph.json
+```
+
+| File / Folder | Responsibility |
+|---|---|
+| `my_agent/` | Source code Agent |
+| `utils/state.py` | State schema |
+| `utils/nodes.py` | Node functions |
+| `utils/tools.py` | Tools |
+| `agent.py` | Build và compile Graph |
+| `.env` | Environment variables |
+| `requirements.txt` | Python dependencies |
+| `langgraph.json` | Application config |
+
+Đây là convention phổ biến, không bắt buộc. Quy mô lớn hơn có thể tách module khác đi.
+
+## 2. langgraph.json
+
+Đây là file cấu hình trung tâm. CLI đọc file này để biết cách load và chạy app.
+
+```json
+{
+  "dependencies": [
+    "langchain-openai",
+    "."
+  ],
+  "graphs": {
+    "my_agent": "./my_agent/agent.py:graph"
+  },
+  "env": ".env"
+}
+```
+
+| Property | Description |
+|---|---|
+| `dependencies` | Packages cần để load ứng dụng |
+| `graphs` | Graph được expose |
+| `env` | File environment variables |
+
+**Dependencies**
+
+`"."` trỏ local project. `langchain-openai` là package tích hợp. Vẫn cần khai báo packages trong `requirements.txt` hoặc `pyproject.toml` — hai chỗ khác vai trò: package manager quản lý project, còn `dependencies` trong config giúp LangGraph load app.
+
+**Graphs**
+
+```text
+"graph_id": "python_file_path:variable_name"
+```
+
+```json
+{
+  "graphs": {
+    "chatbot": "./my_agent/agent.py:graph",
+    "research_agent": "./my_agent/research.py:graph"
+  }
+}
+```
+
+Một Application có thể expose nhiều Graph. Mỗi Graph cần identifier duy nhất để Agent Server nhận diện.
+
+**Environment**
+
+```bash
+OPENAI_API_KEY=your-api-key
+LANGSMITH_API_KEY=your-langsmith-key
+```
+
+Đừng hardcode API keys hay commit `.env`. Production nên inject secrets qua môi trường deployment.
+
+## 3. Build Graph rồi chạy local
+
+Graph thực tế cần export biến `graph` đúng như khai báo trong `langgraph.json`.
+
+<StepSlider>
+
+<Step>
+
+**State và Nodes**
+
+`my_agent/utils/state.py`
+
+```python
+from typing_extensions import TypedDict
+
+class State(TypedDict):
+    message: str
+    response: str
+```
+
+`my_agent/utils/nodes.py`
+
+```python
+from my_agent.utils.state import State
+
+def chatbot(state: State):
+    return {
+        "response": f"You said: {state['message']}"
+    }
+```
+
+</Step>
+
+<Step>
+
+**Compile Graph**
+
+`my_agent/agent.py`
+
+```python
+from langgraph.graph import StateGraph, START, END
+from my_agent.utils.state import State
+from my_agent.utils.nodes import chatbot
+
+builder = StateGraph(State)
+builder.add_node("chatbot", chatbot)
+builder.add_edge(START, "chatbot")
+builder.add_edge("chatbot", END)
+
+graph = builder.compile()
+```
+
+Biến `graph` là entry point. Node vẫn có thể gọi library, service hoặc framework ngoài Graph.
+
+</Step>
+
+<Step>
+
+**Install và chạy**
+
+```bash
+pip install -r requirements.txt
+pip install -U "langgraph-cli[inmem]"
+```
+
+Ví dụ `requirements.txt`:
+
+```text
+langgraph
+langgraph-cli[inmem]
+langchain-openai
+python-dotenv
+```
+
+Tại thư mục chứa `langgraph.json`:
+
+```bash
+langgraph dev
+```
+
+CLI đọc config, load dependencies, import Graph, rồi start local Agent Server — thường ở `http://localhost:2024`.
+
+Sau đó dùng LangGraph Studio để visualize Graph, inspect Nodes/Edges, invoke, debug và xem State/history thay vì chỉ gọi `graph.invoke()` trong Python.
+
+</Step>
+
+</StepSlider>
+
+Đồng bộ dependency giữa package manager và `langgraph.json` để tránh lỗi lúc chạy hoặc deploy.
+
+## 4. Graph vs Application vs Agent Server
+
+Ba khái niệm dễ lẫn:
+
+| Concept | Responsibility |
+|---|---|
+| Graph | Workflow và business logic |
+| Application | Đóng gói Graph, deps và config |
+| Agent Server | API để tương tác và quản lý Graph |
+
+![Application chứa Graphs; Agent Server expose API cho Frontend](/images/blog/langgraph-graph-app-server.svg)
+
+Agent Server không định nghĩa business logic. Nó cung cấp runtime và API infrastructure. Frontend (ví dụ Next.js) nói chuyện với Server, không gọi Graph trực tiếp trong process của mình.
+
+## Takeaway
+
+- Graph định nghĩa workflow
+- Application đóng gói workflow và cấu hình
+- Agent Server làm ứng dụng truy cập được qua API
+
+Best practices ngắn: tách State/Nodes/Tools/Graph thành module riêng, khai báo rõ entry points trong `langgraph.json`, quản lý secrets đúng chỗ, expose nhiều Graph khi cần, và test bằng `langgraph dev` trước khi deploy.
+
+Tài liệu: [Application Structure](https://docs.langchain.com/oss/python/langgraph/application-structure), [Configuration](https://docs.langchain.com/langsmith/cli#configuration-file), [Local Server](https://docs.langchain.com/oss/python/langgraph/local-server), [Deploy](https://docs.langchain.com/oss/python/langgraph/deploy).
+
+Tiếp theo hợp lý: Assistants, Threads & Runs — cách Frontend giao tiếp với LangGraph Backend qua API.
