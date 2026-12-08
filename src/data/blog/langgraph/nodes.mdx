@@ -1,0 +1,199 @@
+---
+title: "Nodes"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Nodes"
+  - "State"
+  - "Python"
+date: "2027-01-02"
+thumbnailText: "LangGraph"
+description: "Node trong LangGraph: function thực thi unit of work, nhận State, trả updates, và kết hợp Edges với Checkpointing."
+---
+
+## Introduction
+
+Trong LangGraph, **Node là một function thực thi một đơn vị công việc (unit of work) trong Graph**.
+
+Node chịu trách nhiệm xử lý logic của ứng dụng, ví dụ:
+
+- Gọi LLM để generate response
+- Xử lý và phân tích dữ liệu
+- Gọi external API
+- Thực thi business logic
+- Đọc và cập nhật State
+
+Theo kiến trúc LangGraph, có 3 thành phần nền tảng:
+
+| Component | Responsibility |
+|---|---|
+| State | Lưu trữ dữ liệu của Graph |
+| Nodes | Thực thi các functions |
+| Edges | Xác định control flow giữa các Nodes |
+
+![State là data, Nodes là functions, Edges là control flow](/images/blog/langgraph-nodes-overview.svg)
+
+Có thể hiểu đơn giản:
+
+- **State** = Data
+- **Node** = Function
+- **Edge** = Control Flow
+
+## 1. How Nodes Work
+
+Một Node thường nhận State làm input và trả về một phần State cần cập nhật.
+
+Luồng xử lý:
+
+1. Graph bắt đầu thực thi
+2. Node nhận State hiện tại
+3. Node thực hiện business logic
+4. Node trả về dữ liệu cần cập nhật
+5. Graph cập nhật State
+6. Graph tiếp tục Node tiếp theo theo Edges
+
+**Node Function Signature:**
+
+```python
+def my_node(state: State):
+    # Process current state
+
+    return {
+        "key": "updated value"
+    }
+```
+
+**Điểm quan trọng:** Node không nhất thiết phải trả về toàn bộ State. Nó có thể chỉ trả về những fields cần cập nhật.
+
+## 2. Defining State and Nodes
+
+<StepSlider>
+
+<Step>
+
+**Define State**
+
+State định nghĩa cấu trúc dữ liệu được chia sẻ giữa các Nodes.
+
+```python
+from typing import TypedDict
+
+class State(TypedDict):
+    message: str
+    result: str
+```
+
+- `message` — Input message
+- `result` — Kết quả xử lý
+
+</Step>
+
+<Step>
+
+**Create Nodes**
+
+Tạo functions để xử lý State.
+
+```python
+def process_node(state: State):
+    message = state["message"]
+
+    result = message.upper()
+
+    return {
+        "result": result
+    }
+```
+
+Node nhận State, xử lý message và trả về field `result`.
+
+</Step>
+
+<Step>
+
+**Build Graph**
+
+Đăng ký Node vào StateGraph.
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+builder = StateGraph(State)
+
+builder.add_node("process", process_node)
+
+builder.add_edge(START, "process")
+builder.add_edge("process", END)
+
+graph = builder.compile()
+```
+
+</Step>
+
+<Step>
+
+**Invoke Graph**
+
+```python
+result = graph.invoke({
+    "message": "hello langgraph",
+    "result": ""
+})
+
+print(result)
+```
+
+Output:
+
+```python
+{
+    "message": "hello langgraph",
+    "result": "HELLO LANGGRAPH"
+}
+```
+
+</Step>
+
+</StepSlider>
+
+## 3. Node and State Relationship
+
+Mối quan hệ giữa Node và State là một trong những concepts quan trọng nhất của LangGraph.
+
+- State chứa dữ liệu dùng chung
+- Node đọc dữ liệu từ State
+- Node thực hiện xử lý
+- Node trả về State updates
+- LangGraph quản lý việc cập nhật State
+
+![Node đọc State, thực thi logic, trả partial updates rồi Graph merge vào Updated State](/images/blog/langgraph-node-state-flow.svg)
+
+Một Node không cần biết toàn bộ workflow. Nó chỉ cần tập trung thực hiện nhiệm vụ được giao.
+
+## 4. Nodes Execution and Supersteps
+
+LangGraph tổ chức quá trình thực thi Graph theo các **Supersteps**.
+
+Một Superstep là một đơn vị thực thi trong Graph. Trong đó, một hoặc nhiều Nodes có thể được thực thi tùy thuộc vào cấu trúc Graph.
+
+```text
+START
+  |
+  v
+Node A
+  |
+  v
+Node B
+  |
+  v
+Node C
+  |
+  v
+ END
+```
+
+Trong workflow tuần tự, các Nodes được thực thi lần lượt.
+
+Với workflow có Parallel Edges, nhiều Nodes có thể được thực thi trong cùng một Superstep.
+
+State được cung cấp cho Node khi bắt đầu thực thi và được cập nhật khi bước thực thi hoàn tất.
