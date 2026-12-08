@@ -1,0 +1,291 @@
+---
+title: "Interrupts & HITL"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "HITL"
+  - "Interrupts"
+  - "Python"
+date: "2027-01-05"
+thumbnailText: "LangGraph"
+description: "Human-in-the-Loop trong LangGraph: interrupt(), Checkpointing, thread_id và Command(resume) để tạm dừng và tiếp tục Graph."
+---
+
+**Human-in-the-Loop (HITL)** để con người tham gia kiểm tra, bổ sung thông tin hoặc phê duyệt trước khi Agent tiếp tục.
+
+Cần HITL vì AI có thể sai, một số hành động có hậu quả thực tế, Agent đôi khi thiếu thông tin, và một số quy trình bắt buộc phải có kiểm soát.
+
+Ví dụ: Email Support Agent soạn email phản hồi, nhưng nhân viên phải duyệt trước khi gửi.
+
+![AI draft email, interrupt chờ human, rồi approve hoặc reject](/images/blog/langgraph-hitl-interrupt.svg)
+
+Vòng đời cơ bản:
+
+1. Interrupt for input
+2. Suspend while waiting
+3. Resume
+
+## 1. Interrupt hoạt động như thế nào?
+
+`interrupt()` tạm dừng Graph tại một điểm cụ thể để chờ input từ bên ngoài. Tiếp tục bằng `Command(resume=...)`.
+
+Interrupt không phải Node riêng — nó là function gọi bên trong Node.
+
+| Component | Responsibility |
+|---|---|
+| `interrupt()` | Pause Graph và yêu cầu input |
+| Checkpointer | Lưu trạng thái Graph |
+| `thread_id` | Xác định execution cần tiếp tục |
+| `Command(resume=...)` | Gửi phản hồi và resume Graph |
+
+![interrupt pause, checkpointer lưu theo thread, Command resume tiếp tục](/images/blog/langgraph-interrupt-resume.svg)
+
+**Phase 1 — Interrupt**
+
+```python
+from langgraph.types import interrupt
+
+def approval_node(state):
+    decision = interrupt(
+        "Do you approve this action?"
+    )
+    return {
+        "approved": decision
+    }
+```
+
+Graph dừng, gửi nội dung interrupt ra ngoài, chờ phản hồi.
+
+**Phase 2 — Suspend**
+
+Checkpointer lưu State. Graph không chạy Node tiếp theo. App có thể hiện yêu cầu phê duyệt trên UI. Workflow có thể chờ lâu mà không cần giữ Python process chạy liên tục để chờ người dùng.
+
+**Phase 3 — Resume**
+
+```python
+from langgraph.types import Command
+
+graph.invoke(
+    Command(resume=True),
+    config=config
+)
+```
+
+Giá trị trong `resume` trở thành giá trị trả về của `interrupt()`. Approve → `True`, reject → `False`.
+
+## 2. Implement email approval workflow
+
+Một workflow yêu cầu duyệt trước khi gửi email.
+
+<StepSlider>
+
+<Step>
+
+**State và Nodes**
+
+```python
+from typing_extensions import TypedDict
+from langgraph.types import interrupt
+
+
+class State(TypedDict):
+    email_draft: str
+    approved: bool
+    status: str
+
+
+def draft_email(state: State):
+    return {
+        "email_draft": (
+            "Hello, thank you for contacting us. "
+            "We will investigate your issue."
+        ),
+        "status": "pending_review"
+    }
+
+
+def approval_node(state: State):
+    decision = interrupt({
+        "message": "Please review this email.",
+        "email_draft": state["email_draft"],
+        "actions": ["approve", "reject"]
+    })
+    return {
+        "approved": decision == "approve"
+    }
+```
+
+Payload của `interrupt()` mang đủ thông tin cho UI review.
+
+</Step>
+
+<Step>
+
+**Routing và execution nodes**
+
+```python
+def route_after_approval(state: State):
+    if state["approved"]:
+        return "send_email"
+    return "revise_email"
+
+
+def send_email(state: State):
+    # Integrate email sending API here
+    return {
+        "status": "sent"
+    }
+
+
+def revise_email(state: State):
+    return {
+        "status": "rejected"
+    }
+```
+
+</Step>
+
+<Step>
+
+**Build Graph với Checkpointer**
+
+```python
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+
+builder = StateGraph(State)
+
+builder.add_node("draft", draft_email)
+builder.add_node("approval", approval_node)
+builder.add_node("send_email", send_email)
+builder.add_node("revise_email", revise_email)
+
+builder.add_edge(START, "draft")
+builder.add_edge("draft", "approval")
+builder.add_conditional_edges(
+    "approval",
+    route_after_approval,
+    {
+        "send_email": "send_email",
+        "revise_email": "revise_email"
+    }
+)
+builder.add_edge("send_email", END)
+builder.add_edge("revise_email", END)
+
+graph = builder.compile(
+    checkpointer=InMemorySaver()
+)
+```
+
+Checkpointer là bắt buộc để Interrupt hoạt động đúng. Production nên dùng persistent checkpointer như PostgreSQL.
+
+</Step>
+
+<Step>
+
+**Invoke rồi Resume**
+
+```python
+from langgraph.types import Command
+
+config = {
+    "configurable": {
+        "thread_id": "email-001"
+    }
+}
+
+result = graph.invoke(
+    {
+        "email_draft": "",
+        "approved": False,
+        "status": "started"
+    },
+    config
+)
+
+print(result["__interrupt__"])
+```
+
+Graph dừng tại `approval_node`. Kết quả chứa `__interrupt__` với payload review.
+
+```python
+result = graph.invoke(
+    Command(resume="approve"),
+    config
+)
+
+print(result["status"])  # sent
+```
+
+Resume phải dùng đúng `thread_id`. Thread ID mới sẽ không tìm thấy execution đang chờ.
+
+</Step>
+
+</StepSlider>
+
+## 3. Use cases và quy tắc quan trọng
+
+HITL thường gặp ở vài dạng:
+
+- **Approval** — Gửi email, xóa dữ liệu, giao dịch, publish
+- **Review and Edit** — Người sửa output của AI trước khi tiếp tục
+- **Human Input** — Agent thiếu dữ liệu: địa chỉ, lựa chọn sản phẩm, làm rõ yêu cầu
+- **Tool Call Approval** — Admin duyệt trước khi Agent gọi tool nguy hiểm như `delete_customer_records()`
+
+Ba thành phần luôn đi cùng nhau: Interrupt pause → Checkpointer giữ State → Thread ID định vị execution → Human quyết định → Command resume.
+
+| Dynamic Interrupt | Static Breakpoint |
+|---|---|
+| `interrupt()` trong Node | `interrupt_before` / `interrupt_after` |
+| Có thể dựa trên logic runtime | Cấu hình sẵn |
+| HITL thực tế | Debug / inspection |
+
+```python
+graph = builder.compile(
+    checkpointer=checkpointer,
+    interrupt_before=["send_email"]
+)
+```
+
+**Quy tắc dễ quên nhất:** khi resume, LangGraph **chạy lại Node chứa** `interrupt()` **từ đầu**, không tiếp tục đúng dòng ngay sau interrupt.
+
+```python
+def approval_node(state):
+    print("Executing node")
+    decision = interrupt("Approve?")
+    print("After approval")
+    return {"approved": decision}
+```
+
+Lần đầu: in `"Executing node"`, rồi pause. Resume: in lại `"Executing node"`, `interrupt()` trả về resume value, rồi mới in `"After approval"`.
+
+Vì vậy:
+
+- Đừng đặt side effects trước `interrupt()` nếu không idempotent
+- Đừng bọc `interrupt()` trong `try/except` bắt nhầm exception nội bộ
+- Nhiều `interrupt()` trong cùng Node phải giữ thứ tự ổn định
+- Tách Node phê duyệt khỏi Node thực thi hành động quan trọng
+
+Ví dụ không nên:
+
+```python
+def approval_node(state):
+    charge_credit_card()  # Có thể chạy lại khi resume
+    decision = interrupt("Approve?")
+    return {"approved": decision}
+```
+
+## Takeaway
+
+- `interrupt()` tạm dừng Graph và yêu cầu input
+- Checkpointer giữ State
+- `thread_id` định vị execution đang pause
+- Human cung cấp quyết định
+- `Command(resume=...)` tiếp tục workflow
+
+HITL không làm Agent chậm hơn một cách vô nghĩa — nó thêm lớp kiểm soát đúng chỗ khi automation cần người tham gia.
+
+Tài liệu: [Human-in-the-loop](https://docs.langchain.com/oss/python/langgraph/interrupts), [interrupt() API](https://reference.langchain.com/python/langgraph/types/#langgraph.types.interrupt).
+
+Chuỗi kiến thức nối lại: State → Nodes → Edges → Memory/Checkpointing → Interrupt/HITL. Bài tiếp theo hợp lý: Long-term Memory với Store, Namespace và Scoping.
