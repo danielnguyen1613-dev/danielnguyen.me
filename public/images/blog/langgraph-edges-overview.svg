@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">LangGraph Edge Types</title>
+  <desc id="desc">Four main control flow patterns: Serial, Parallel, Conditional, and Map-Reduce.</desc>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Edges = Control Flow</text>
+
+    <rect x="30" y="80" width="220" height="290" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="140" y="125" font-size="16" fill="#e96a45">Serial</text>
+    <text x="140" y="175" font-size="13" font-weight="500" fill="#d5d5d5">A → B → C</text>
+    <text x="140" y="220" font-size="13" font-weight="500" fill="#d5d5d5">Sequential</text>
+    <text x="140" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Dependent steps</text>
+    <text x="140" y="320" font-size="12" font-weight="500" fill="#888888">One after another</text>
+
+    <rect x="270" y="80" width="220" height="290" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="380" y="125" font-size="16">Parallel</text>
+    <text x="380" y="175" font-size="13" font-weight="500" fill="#d5d5d5">A → B,C → D</text>
+    <text x="380" y="220" font-size="13" font-weight="500" fill="#d5d5d5">Same superstep</text>
+    <text x="380" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Independent tasks</text>
+    <text x="380" y="320" font-size="12" font-weight="500" fill="#888888">Fan-out / join</text>
+
+    <rect x="510" y="80" width="220" height="290" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="620" y="125" font-size="16">Conditional</text>
+    <text x="620" y="175" font-size="13" font-weight="500" fill="#d5d5d5">Route by state</text>
+    <text x="620" y="220" font-size="13" font-weight="500" fill="#d5d5d5">Dynamic path</text>
+    <text x="620" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Intent / decisions</text>
+    <text x="620" y="320" font-size="12" font-weight="500" fill="#888888">Branching</text>
+
+    <rect x="750" y="80" width="220" height="290" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="860" y="125" font-size="16">Map-Reduce</text>
+    <text x="860" y="175" font-size="13" font-weight="500" fill="#d5d5d5">Split → Map</text>
+    <text x="860" y="220" font-size="13" font-weight="500" fill="#d5d5d5">Then Reduce</text>
+    <text x="860" y="260" font-size="13" font-weight="500" fill="#d5d5d5">Dynamic tasks</text>
+    <text x="860" y="320" font-size="12" font-weight="500" fill="#888888">Send API</text>
+  </g>
+</svg>

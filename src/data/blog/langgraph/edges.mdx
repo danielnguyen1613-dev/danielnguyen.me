@@ -1,0 +1,247 @@
+---
+title: "Edges"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Edges"
+  - "Control Flow"
+  - "Python"
+date: "2027-01-03"
+thumbnailText: "LangGraph"
+description: "Edges trong LangGraph: Serial, Parallel, Conditional, Command, Map-Reduce và Reducers để điều khiển control flow."
+---
+
+Trong LangGraph, **Edges định nghĩa control flow** — Node nào chạy tiếp theo, và Graph đi từ start đến finish như thế nào.
+
+Nếu State là data và Nodes là functions, Edges là phần nối giữa chúng.
+
+```text
+START → Node A → Node B → Node C → END
+```
+
+LangGraph cung cấp vài pattern chính cho phần nối này:
+
+![Serial, Parallel, Conditional và Map-Reduce](/images/blog/langgraph-edges-overview.svg)
+
+| Pattern | Khi nào dùng |
+|---|---|
+| Serial | Các bước phụ thuộc nhau |
+| Parallel | Công việc độc lập có thể chạy cùng lúc |
+| Conditional | Bước tiếp theo phụ thuộc state |
+| Map-Reduce | Số lượng task chỉ biết lúc runtime |
+
+## 1. Serial và Parallel Edges
+
+Serial edges là mô hình mặc định: một node xong rồi node tiếp theo mới chạy.
+
+```text
+START → A → B → C → END
+```
+
+Phù hợp pipeline kiểu preprocess → analyze → respond, hoặc retrieve → rerank → generate.
+
+Parallel edges đổi hình dạng. Từ một node, bạn fan-out sang nhiều node chạy trong cùng superstep, rồi join lại.
+
+![Node A fan-out sang B và C, rồi join tại D](/images/blog/langgraph-parallel-edges.svg)
+
+B và C chạy song song. D chờ cả hai nhánh xong mới tiếp tục.
+
+Điều này quan trọng với latency. Gọi ba API độc lập theo tuần tự thì thời gian khoảng `T_A + T_B + T_C`. Chạy song song thì gần với `max(T_A, T_B, T_C)`.
+
+Có một điểm cần chú ý: nếu các node song song cùng cập nhật một state field, bạn cần **reducer** để LangGraph biết cách merge các updates.
+
+```python
+from typing import Annotated
+from typing_extensions import TypedDict
+import operator
+
+class State(TypedDict):
+    nlist: Annotated[list[str], operator.add]
+```
+
+`operator.add` nối các list updates — `["A"] + ["B"] + ["C"]` thành `["A", "B", "C"]`. Không có reducer phù hợp thì concurrent write vào cùng field dễ lỗi.
+
+<StepSlider>
+
+<Step>
+
+**Nối serial graph**
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+builder = StateGraph(State)
+
+builder.add_node("node_a", node_a)
+builder.add_node("node_b", node_b)
+builder.add_node("node_c", node_c)
+
+builder.add_edge(START, "node_a")
+builder.add_edge("node_a", "node_b")
+builder.add_edge("node_b", "node_c")
+builder.add_edge("node_c", END)
+
+graph = builder.compile()
+```
+
+</Step>
+
+<Step>
+
+**Fan-out rồi join**
+
+```python
+builder.add_edge(START, "node_a")
+
+# Parallel branches
+builder.add_edge("node_a", "node_b")
+builder.add_edge("node_a", "node_c")
+
+# Join sau khi cả hai xong
+builder.add_edge(["node_b", "node_c"], "node_d")
+
+builder.add_edge("node_d", END)
+```
+
+</Step>
+
+</StepSlider>
+
+## 2. Conditional Routing
+
+Conditional edges khiến đường đi phụ thuộc runtime state. Graph không còn cố định — một routing function chọn node tiếp theo.
+
+![Classify route sang Question hoặc Support theo intent](/images/blog/langgraph-conditional-edges.svg)
+
+Hữu ích cho intent classification, retry path, approval gate, hoặc chọn tool/handler theo những gì vừa xảy ra.
+
+`Command` là lựa chọn khác. Thay vì routing function riêng, node tự trả về cả state update và destination.
+
+| Conditional Edges | Command |
+|---|---|
+| Routing nằm ở routing function | Routing nằm trong node |
+| Mapping từ key sang node | Destination qua `goto` |
+| Tách business logic và routing | Gộp state update và routing |
+
+Nếu dùng `Command(goto=...)`, đừng gắn thêm edge thường từ cùng node đó trừ khi bạn cố ý muốn cả hai path cùng kích hoạt.
+
+<StepSlider>
+
+<Step>
+
+**Route bằng function**
+
+```python
+from typing import Literal
+
+def route_request(
+    state: State
+) -> Literal["question", "support"]:
+    if state["intent"] == "question":
+        return "question"
+    return "support"
+```
+
+```python
+builder.add_conditional_edges(
+    "classify",
+    route_request,
+    {
+        "question": "answer",
+        "support": "handle_support",
+    },
+)
+```
+
+- `"classify"` — node bắt đầu routing
+- `route_request` — trả về routing key
+- mapping — key tới destination node
+
+</Step>
+
+<Step>
+
+**Route bằng Command**
+
+```python
+from typing import Literal
+from langgraph.types import Command
+
+def classify(
+    state: State
+) -> Command[Literal["answer", "support"]]:
+    if state["intent"] == "question":
+        return Command(
+            update={"status": "processing"},
+            goto="answer",
+        )
+
+    return Command(
+        update={"status": "support_required"},
+        goto="support",
+    )
+```
+
+```python
+builder.add_node("classify", classify)
+```
+
+</Step>
+
+</StepSlider>
+
+## 3. Map-Reduce cho công việc động
+
+Map-Reduce dành cho trường hợp “chỉ đến runtime mới biết có bao nhiêu task”.
+
+**Map** chia việc thành nhiều phần và xử lý — thường song song.  
+**Reduce** gom kết quả thành một output.
+
+```text
+           Split Data
+               |
+       +-------+-------+
+       |       |       |
+     Map A   Map B   Map C
+       |       |       |
+       +-------+-------+
+               |
+            Reduce
+               |
+              END
+```
+
+Ví dụ: phân tích 100 tài liệu bằng cách chia batch, xử lý song song, rồi tổng hợp thành báo cáo cuối.
+
+Trong LangGraph, `Send` tạo các map task động từ state:
+
+```python
+from langgraph.types import Send
+
+def map_documents(state: State):
+    return [
+        Send("process_document", {"document": doc})
+        for doc in state["documents"]
+    ]
+```
+
+Kết quả thường quay lại state qua reducer. Pattern này hữu ích khi số task không cố định từ đầu.
+
+## 4. Supersteps
+
+Edges cũng quyết định cách công việc rơi vào **supersteps** — đơn vị thực thi của Graph.
+
+```text
+Superstep 1: Node A
+Superstep 2: Node B, Node C
+Superstep 3: Node D
+Superstep 4: END
+```
+
+A chạy trước. B và C chung một superstep. D chỉ bắt đầu khi cả hai nhánh xong. LangGraph quản lý bằng mô hình Bulk Synchronous Parallel (BSP): chạy các node sẵn sàng, rồi apply state updates trước superstep tiếp theo.
+
+## Takeaway
+
+Nodes quyết định *làm gì*. Edges quyết định *đi như thế nào*.
+
+Dùng serial khi thứ tự quan trọng, parallel khi công việc độc lập, conditional edges hoặc `Command` khi path phụ thuộc state, và Map-Reduce khi số lượng task chỉ xuất hiện lúc runtime. Thêm reducer mỗi khi parallel updates đụng cùng một field.

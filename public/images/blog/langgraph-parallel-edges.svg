@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
+  <title id="title">Parallel Edges Fan-out Join</title>
+  <desc id="desc">Node A fans out to Node B and Node C in parallel, then joins into Node D.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="520" fill="#222222"/>
+
+  <line x1="500" y1="95" x2="500" y2="125" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="195" x2="250" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="195" x2="750" y2="250" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="250" y1="340" x2="500" y2="395" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="750" y1="340" x2="500" y2="395" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="455" x2="500" y2="485" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Parallel Edges</text>
+
+    <rect x="350" y="55" width="300" height="40" rx="8" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="81" font-size="15">START</text>
+
+    <rect x="350" y="125" width="300" height="70" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="165" font-size="16" fill="#e96a45">Node A</text>
+
+    <rect x="100" y="250" width="300" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="250" y="290" font-size="16">Node B</text>
+    <text x="250" y="320" font-size="13" font-weight="500" fill="#d5d5d5">Same superstep</text>
+
+    <rect x="600" y="250" width="300" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="750" y="290" font-size="16">Node C</text>
+    <text x="750" y="320" font-size="13" font-weight="500" fill="#d5d5d5">Same superstep</text>
+
+    <rect x="350" y="395" width="300" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="430" font-size="16" fill="#e96a45">Node D (join)</text>
+
+    <text x="500" y="510" font-size="13" font-weight="500" fill="#888888">Needs reducer when branches update the same field</text>
+  </g>
+</svg>
