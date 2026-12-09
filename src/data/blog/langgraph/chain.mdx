@@ -1,0 +1,209 @@
+---
+title: "Chain"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Chain"
+  - "Tools"
+  - "Messages"
+  - "Python"
+date: "2027-01-12"
+thumbnailText: "LangGraph Core"
+description: "Chain trong LangGraph: Chat Messages, Chat Models, bind_tools, MessagesState và add_messages reducer."
+---
+
+**Chain** trong LangGraph Academy là workflow đơn giản kết hợp bốn ý:
+
+1. **Chat Messages** — Hội thoại bằng message objects
+2. **Chat Models** — Gọi LLM trong Nodes
+3. **Tool Binding** — Đăng ký tools để LLM biết có thể dùng gì
+4. **Tool Calling** — LLM tạo tool call khi cần
+
+Mục tiêu: Graph nhận input user, gửi LLM, và để LLM quyết định có cần gọi tool hay không.
+
+![START → tool_calling_llm → AIMessage hoặc tool call → END](/images/blog/langgraph-chain-overview.svg)
+
+## 1. Messages và Chat Models
+
+LangChain biểu diễn hội thoại bằng message objects:
+
+| Message | Vai trò |
+|---|---|
+| `HumanMessage` | Tin nhắn từ user |
+| `AIMessage` | Phản hồi từ LLM |
+| `SystemMessage` | Hướng dẫn hành vi cho LLM |
+| `ToolMessage` | Kết quả trả về từ tool |
+
+```python
+from langchain_core.messages import AIMessage, HumanMessage
+
+messages = [
+    AIMessage(content="Hello!", name="Model"),
+    HumanMessage(content="Hi, how are you?", name="Lance")
+]
+```
+
+LLM nhận **danh sách messages**, không chỉ một chuỗi text — nhờ đó giữ được context và lịch sử.
+
+```python
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(model="gpt-4o")
+result = llm.invoke(messages)
+
+print(result.content)
+print(result.response_metadata)
+```
+
+`invoke()` trả về `AIMessage` với `content` và metadata từ provider.
+
+## 2. Tool Binding
+
+Tools cho LLM tương tác với APIs, databases hoặc Python functions.
+
+```python
+def multiply(a: int, b: int) -> int:
+    """Multiply a and b."""
+    return a * b
+
+llm_with_tools = llm.bind_tools([multiply])
+```
+
+`bind_tools()` cho LLM biết tên tool, mô tả (docstring), arguments và kiểu dữ liệu. Nó **không** thực thi function — chỉ cung cấp tool definitions để LLM có thể tạo tool call.
+
+```python
+tool_call = llm_with_tools.invoke([
+    HumanMessage(content="What is 2 multiplied by 3")
+])
+
+print(tool_call.tool_calls)
+```
+
+Có thể nhận về:
+
+```python
+[
+    {
+        "name": "multiply",
+        "args": {"a": 2, "b": 3}
+    }
+]
+```
+
+## 3. MessagesState và Reducers
+
+Nếu định nghĩa State đơn giản:
+
+```python
+class MessagesState(TypedDict):
+    messages: list[AnyMessage]
+```
+
+Node trả về `messages` mới sẽ **override** list cũ thay vì append.
+
+**Reducer** quyết định cách merge update vào State. `add_messages` append message mới:
+
+```python
+from typing import Annotated
+from langgraph.graph.message import add_messages
+
+class MessagesState(TypedDict):
+    messages: Annotated[
+        list[AnyMessage],
+        add_messages
+    ]
+```
+
+```python
+add_messages(
+    [HumanMessage(content="Hello!")],
+    AIMessage(content="Hi!")
+)
+# [HumanMessage(...), AIMessage(...)]
+```
+
+Pattern này phổ biến nên LangGraph có sẵn `MessagesState`:
+
+```python
+from langgraph.graph import MessagesState
+```
+
+Đã gồm `messages` + `add_messages`. Cần thêm field thì extend:
+
+```python
+class CustomState(MessagesState):
+    user_id: str
+    session_id: str
+```
+
+## 4. Build the Graph
+
+Gom lại thành Graph: Node gọi LLM đã bind tools, Edge tuần tự từ START đến END.
+
+<StepSlider>
+
+<Step>
+
+**Define Node**
+
+```python
+def tool_calling_llm(state: MessagesState):
+    return {
+        "messages": [
+            llm_with_tools.invoke(state["messages"])
+        ]
+    }
+```
+
+Node lấy conversation history, gửi LLM; LLM trả lời trực tiếp hoặc tạo tool call; `AIMessage` được append vào State nhờ `add_messages`.
+
+</Step>
+
+<Step>
+
+**Assemble và invoke**
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+builder = StateGraph(MessagesState)
+builder.add_node("tool_calling_llm", tool_calling_llm)
+builder.add_edge(START, "tool_calling_llm")
+builder.add_edge("tool_calling_llm", END)
+
+graph = builder.compile()
+```
+
+Câu hỏi thường:
+
+```python
+result = graph.invoke({
+    "messages": HumanMessage(content="Hello!")
+})
+```
+
+Yêu cầu tính toán:
+
+```python
+result = graph.invoke({
+    "messages": HumanMessage(
+        content="Multiply 2 and 3"
+    )
+})
+```
+
+LLM có thể tạo tool call `multiply`. Graph ở bài này **chỉ tạo tool call**, chưa execute function — đó là khác biệt với tool execution loop hoàn chỉnh.
+
+</Step>
+
+</StepSlider>
+
+## Takeaway
+
+- `MessagesState` quản lý conversation history
+- `add_messages` append thay vì override
+- `bind_tools()` cung cấp tool definitions cho LLM
+- LLM quyết định khi nào cần gọi tool
+- Tool calling và tool execution là hai bước khác nhau
+
+Trong thực tế pattern này dùng cho e-commerce (`get_product`, `check_stock`), support (`search_ticket`), assistant (`search_web`), data (`query_database`). Để hoàn thiện, cần thêm tool Node và Conditional Edge giữa LLM và tools — bước tiếp theo trong Academy.
