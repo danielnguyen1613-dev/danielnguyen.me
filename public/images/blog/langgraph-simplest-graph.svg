@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" role="img" aria-labelledby="title desc">
+  <title id="title">The Simplest Graph</title>
+  <desc id="desc">START to Node 1, then conditional routing to Node 2 happy path or Node 3 sad path, both ending at END.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d5d5d5"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="480" fill="#222222"/>
+
+  <line x1="500" y1="85" x2="500" y2="115" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="205" x2="250" y2="270" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="500" y1="205" x2="750" y2="270" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="250" y1="360" x2="250" y2="410" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="750" y1="360" x2="750" y2="410" stroke="#d5d5d5" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">The Simplest Graph</text>
+
+    <rect x="360" y="50" width="280" height="35" rx="8" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="500" y="73" font-size="15">START</text>
+
+    <rect x="320" y="115" width="360" height="90" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="500" y="155" font-size="16" fill="#e96a45">Node 1</text>
+    <text x="500" y="180" font-size="13" font-weight="500" fill="#d5d5d5">Append " I am"</text>
+
+    <rect x="100" y="270" width="300" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="250" y="310" font-size="16">Node 2</text>
+    <text x="250" y="340" font-size="13" font-weight="500" fill="#d5d5d5">happy!</text>
+
+    <rect x="600" y="270" width="300" height="90" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="750" y="310" font-size="16">Node 3</text>
+    <text x="750" y="340" font-size="13" font-weight="500" fill="#d5d5d5">sad!</text>
+
+    <rect x="100" y="410" width="300" height="40" rx="8" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="250" y="435" font-size="14" font-weight="500" fill="#d5d5d5">END</text>
+
+    <rect x="600" y="410" width="300" height="40" rx="8" fill="#2e2e2e" stroke="#555555" stroke-width="1"/>
+    <text x="750" y="435" font-size="14" font-weight="500" fill="#d5d5d5">END</text>
+  </g>
+</svg>

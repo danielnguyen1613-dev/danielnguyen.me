@@ -1,0 +1,213 @@
+---
+title: "Simplest Graph"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "State"
+  - "Nodes"
+  - "Edges"
+  - "Python"
+date: "2027-01-11"
+thumbnailText: "LangGraph Core"
+description: "Xây Graph đầu tiên với State, Nodes, Edges và Conditional Edges trong LangGraph."
+---
+
+LangGraph xây workflow AI theo dạng Graph: **State** mang data, **Nodes** xử lý từng bước, **Edges** quyết định đi đâu tiếp — kể cả routing động bằng Conditional Edges.
+
+Bài này dựng một Graph nhỏ: ba Nodes và một Conditional Edge.
+
+![START → Node 1 → Conditional → Node 2 hoặc Node 3 → END](/images/blog/langgraph-simplest-graph.svg)
+
+## 1. State
+
+State là schema data dùng chung giữa các Nodes — đồng thời là input schema cho Nodes và Edges.
+
+```python
+from typing_extensions import TypedDict
+
+class State(TypedDict):
+    graph_state: str
+```
+
+Initial State:
+
+```python
+{
+    "graph_state": "Hi, this is Lance."
+}
+```
+
+Mặc định, khi Node trả về một key, giá trị mới **thay thế** giá trị cũ.
+
+```python
+def node_1(state):
+    return {
+        "graph_state": state["graph_state"] + " I am"
+    }
+```
+
+```text
+Before: Hi, this is Lance.
+After:  Hi, this is Lance. I am
+```
+
+LangGraph cũng hỗ trợ **Reducers** khi muốn merge thay vì overwrite — sẽ gặp lại khi làm parallel updates.
+
+## 2. Nodes và Edges
+
+Nodes là Python functions nhận State, trả updates. Chúng không cần biết Node trước/sau — Graph lo phần đó qua Edges.
+
+```python
+def node_1(state):
+    print("---Node 1---")
+    return {
+        "graph_state": state["graph_state"] + " I am"
+    }
+
+def node_2(state):
+    print("---Node 2---")
+    return {
+        "graph_state": state["graph_state"] + " happy!"
+    }
+
+def node_3(state):
+    print("---Node 3---")
+    return {
+        "graph_state": state["graph_state"] + " sad!"
+    }
+```
+
+| Node | Responsibility |
+|---|---|
+| `node_1` | Append `" I am"` |
+| `node_2` | Append `" happy!"` |
+| `node_3` | Append `" sad!"` |
+
+**Normal edges** cố định bước tiếp theo:
+
+```python
+builder.add_edge(START, "node_1")
+builder.add_edge("node_2", END)
+builder.add_edge("node_3", END)
+```
+
+**Conditional edges** chọn đích theo State:
+
+```python
+import random
+from typing import Literal
+
+def decide_mood(state) -> Literal["node_2", "node_3"]:
+    # Demo only — production should use real conditions
+    if random.random() < 0.5:
+        return "node_2"
+    return "node_3"
+```
+
+```python
+builder.add_conditional_edges(
+    "node_1",
+    decide_mood
+)
+```
+
+Routing function nhận State, trả về tên Node đích. `Literal[...]` chỉ là type hint cho các destination hợp lệ.
+
+Ví dụ thực tế hơn — route theo intent:
+
+```python
+def route_request(state):
+    if state["intent"] == "product":
+        return "search_products"
+    elif state["intent"] == "order":
+        return "get_order_status"
+    return "general_response"
+```
+
+## 3. Build và chạy Graph
+
+Gom State, Nodes, Edges bằng `StateGraph`.
+
+<StepSlider>
+
+<Step>
+
+**Assemble và compile**
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+builder = StateGraph(State)
+
+builder.add_node("node_1", node_1)
+builder.add_node("node_2", node_2)
+builder.add_node("node_3", node_3)
+
+builder.add_edge(START, "node_1")
+builder.add_conditional_edges("node_1", decide_mood)
+builder.add_edge("node_2", END)
+builder.add_edge("node_3", END)
+
+graph = builder.compile()
+```
+
+| Method | Description |
+|---|---|
+| `StateGraph(State)` | Tạo builder với State schema |
+| `add_node()` | Đăng ký processing function |
+| `add_edge()` | Transition cố định |
+| `add_conditional_edges()` | Routing động |
+| `compile()` | Validate và tạo executable graph |
+
+`StateGraph` chỉ là builder. `compile()` mới tạo Graph chạy được — đồng thời kiểm tra cấu trúc và cho phép gắn checkpointer, breakpoints sau này.
+
+</Step>
+
+<Step>
+
+**Invoke**
+
+```python
+result = graph.invoke({
+    "graph_state": "Hi, this is Lance."
+})
+
+print(result)
+```
+
+Luồng:
+
+1. `START` đưa input vào `node_1`
+2. `node_1` cập nhật `graph_state`
+3. `decide_mood()` chọn Node tiếp theo
+4. `node_2` hoặc `node_3` chạy
+5. Dừng ở `END`
+
+Một output có thể là:
+
+```python
+{
+    "graph_state": "Hi, this is Lance. I am sad!"
+}
+```
+
+`invoke()` chạy đồng bộ và trả về final State. Các method khác trên compiled graph:
+
+| Method | Purpose |
+|---|---|
+| `invoke()` | Synchronous |
+| `ainvoke()` | Asynchronous |
+| `stream()` | Stream updates |
+| `astream()` | Async streaming |
+
+</Step>
+
+</StepSlider>
+
+## Takeaway
+
+Nodes định nghĩa *làm gì*. Edges định nghĩa *đi đâu tiếp*. State mang data giữa các bước.
+
+Routing 50/50 trong bài chỉ để demo — production nên dùng điều kiện có nghĩa: intent, validation, business rules, hoặc quyết định của LLM. `TypedDict` là type hint, không phải runtime validation.
+
+Tài liệu: [Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [Simple Graph notebook](https://github.com/langchain-ai/langchain-academy/blob/main/module-1/simple-graph.ipynb).
