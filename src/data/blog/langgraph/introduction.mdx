@@ -1,0 +1,82 @@
+---
+title: "Introduction"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Control Flow"
+  - "Agents"
+  - "Python"
+date: "2027-01-10"
+thumbnailText: "LangGraph Core"
+description: "Vì sao cần Control Flow, Chains vs Agents, Reliability vs Agency, và cách LangGraph kết hợp cả hai qua Graph."
+---
+
+LLM đơn lẻ giỏi xử lý ngôn ngữ và tạo phản hồi, nhưng nhanh chóng gặp giới hạn khi cần gọi tools, lấy context bên ngoài, hoặc chạy workflow nhiều bước.
+
+Ứng dụng LLM thường giải quyết bằng **Control Flow** — xác định các bước trước và sau lần gọi LLM.
+
+```text
+Start → Retrieve Data → LLM → Process Result → End
+```
+
+## 1. Chains vs Agents
+
+**Chain** là workflow có bước cố định. Developer thiết kế control flow; mỗi lần chạy đi theo cùng một đường.
+
+```text
+Step 1 → LLM → Step 2 → End
+```
+
+Ưu điểm: predictable, reliable. Nhược điểm: thiếu linh hoạt.
+
+**Agent** để LLM quyết định bước tiếp theo theo context và kết quả hiện tại. Control flow có thể khác nhau giữa các lần invocation.
+
+```text
+Start → Step 1 → LLM → Step 2 hoặc Step 3
+```
+
+![Chain đi đường cố định; Agent để LLM chọn nhánh](/images/blog/langgraph-chain-vs-agent.svg)
+
+Có thể nhớ ngắn: **Agent ≈ Control Flow defined by an LLM.**
+
+## 2. Reliability vs Agency
+
+Đây là trade-off cốt lõi khi thiết kế hệ thống quanh LLM.
+
+![Từ Code/Chain sang Full Agent: reliability giảm, agency tăng; LangGraph cân bằng giữa hai cực](/images/blog/langgraph-reliability-agency.svg)
+
+| Approach | Reliability | Agency |
+|---|---|---|
+| Code | High | Low |
+| Chain | High | Low |
+| Router | Medium | Medium |
+| Fully Autonomous Agent | Lower | High |
+
+- **Reliability** — Workflow ổn định, dễ dự đoán
+- **Agency** — Khả năng tự quyết định và điều chỉnh hành động
+
+Chain đáng tin nhưng cứng. Full agent linh hoạt nhưng khó kiểm soát toàn bộ execution. Mục tiêu thường không phải Agent hoàn toàn tự chủ, mà là cân bằng Reliability và Control.
+
+## 3. Cách LangGraph giải quyết
+
+LangGraph để developer thiết kế custom control flow dưới dạng **Graph**, kết hợp bước cố định với quyết định của LLM.
+
+1. **Developer-defined control flow** — Phần cần kiểm soát để workflow ổn định
+2. **LLM-driven decisions** — Inject LLM vào Graph để điều hướng khi cần
+3. **Graph architecture** — Biểu diễn workflow bằng Nodes và Edges
+
+| Component | Responsibility |
+|---|---|
+| Nodes | Thực thi logic, xử lý data hoặc gọi LLM |
+| Edges | Chuyển tiếp giữa các Nodes |
+| State | Shared state xuyên suốt Graph |
+| Tools | Nodes gọi tools và cập nhật State |
+| Planning | Edges điều hướng theo quyết định của LLM |
+
+Graph cho phép vừa có execution flow cố định, vừa có conditional routing và loop khi cần.
+
+## Takeaway
+
+LangGraph không bắt bạn chọn giữa Chain cứng và Agent tự chủ hoàn toàn. Nó cho phép kiểm soát phần workflow quan trọng, đồng thời dùng LLM để quyết định linh hoạt — cân bằng Reliability và Agency qua Graph-based control flow.
+
+Chuỗi học tiếp theo trong series: Nodes → Edges → Memory → Interrupts → Application Structure.

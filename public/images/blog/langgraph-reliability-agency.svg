@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">Reliability vs Agency</title>
+  <desc id="desc">Code and Chains are high reliability low agency. Fully autonomous agents are high agency lower reliability. LangGraph sits in between.</desc>
+  <rect width="1000" height="420" fill="#222222"/>
+
+  <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <text x="500" y="40" font-size="20">Reliability vs Agency</text>
+
+    <rect x="40" y="90" width="210" height="250" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="145" y="140" font-size="16">Code / Chain</text>
+    <text x="145" y="190" font-size="13" font-weight="500" fill="#d5d5d5">Reliability: High</text>
+    <text x="145" y="225" font-size="13" font-weight="500" fill="#d5d5d5">Agency: Low</text>
+    <text x="145" y="290" font-size="12" font-weight="500" fill="#888888">Predictable</text>
+
+    <rect x="280" y="90" width="210" height="250" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="385" y="140" font-size="16">Router</text>
+    <text x="385" y="190" font-size="13" font-weight="500" fill="#d5d5d5">Reliability: Medium</text>
+    <text x="385" y="225" font-size="13" font-weight="500" fill="#d5d5d5">Agency: Medium</text>
+    <text x="385" y="290" font-size="12" font-weight="500" fill="#888888">Some branching</text>
+
+    <rect x="520" y="90" width="210" height="250" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="2"/>
+    <text x="625" y="140" font-size="16" fill="#e96a45">LangGraph</text>
+    <text x="625" y="190" font-size="13" font-weight="500" fill="#d5d5d5">Developer control</text>
+    <text x="625" y="225" font-size="13" font-weight="500" fill="#d5d5d5">+ LLM decisions</text>
+    <text x="625" y="290" font-size="12" font-weight="500" fill="#888888">Balanced</text>
+
+    <rect x="760" y="90" width="200" height="250" rx="10" fill="#2e2e2e" stroke="#d5d5d5" stroke-width="2"/>
+    <text x="860" y="140" font-size="16">Full Agent</text>
+    <text x="860" y="190" font-size="13" font-weight="500" fill="#d5d5d5">Reliability: Lower</text>
+    <text x="860" y="225" font-size="13" font-weight="500" fill="#d5d5d5">Agency: High</text>
+    <text x="860" y="290" font-size="12" font-weight="500" fill="#888888">Harder to control</text>
+  </g>
+</svg>
