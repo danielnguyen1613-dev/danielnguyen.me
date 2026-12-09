@@ -1,0 +1,275 @@
+---
+title: "Router"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Router"
+  - "Tools"
+  - "Agents"
+  - "Python"
+date: "2027-01-13"
+thumbnailText: "LangGraph Core"
+description: "Router và ReAct agent trong LangGraph: bind_tools, ToolNode, tools_condition và vòng lặp Assistant ↔ Tools."
+---
+
+**Router** là pattern cho phép LLM quyết định luồng xử lý dựa trên input của người dùng:
+
+1. **Direct Response** — Trả lời trực tiếp, không gọi tool
+2. **Tool Call** — Gọi tool để thực hiện tác vụ cụ thể
+
+Đây là dạng đơn giản nhất của Agent: LLM điều hướng control flow thay vì chạy theo một đường cố định.
+
+## 1. Architecture
+
+Graph gồm ba thành phần chính:
+
+![START → tool_calling_llm → tools_condition → END hoặc ToolNode → END](/images/blog/langgraph-router-overview.svg)
+
+| Component | Responsibility |
+|---|---|
+| `tool_calling_llm` | Gửi messages cho LLM và nhận response |
+| `ToolNode` | Thực thi tool được LLM yêu cầu và trả về `ToolMessage` |
+| `tools_condition` | Kiểm tra AIMessage cuối có tool call hay không để điều hướng |
+
+## 2. Implementation
+
+<StepSlider>
+
+<Step>
+
+**Define Tool và LLM Node**
+
+```python
+from langchain_openai import ChatOpenAI
+from langgraph.graph import MessagesState
+
+def multiply(a: int, b: int) -> int:
+    """Multiply a and b."""
+    return a * b
+
+llm = ChatOpenAI(model="gpt-4o")
+llm_with_tools = llm.bind_tools([multiply])
+
+def tool_calling_llm(state: MessagesState):
+    return {
+        "messages": [
+            llm_with_tools.invoke(state["messages"])
+        ]
+    }
+```
+
+`bind_tools()` không thực thi function — chỉ cung cấp tool definitions để LLM có thể tạo `tool_calls` trong `AIMessage`.
+
+</Step>
+
+<Step>
+
+**Build Graph**
+
+```python
+from langgraph.graph import StateGraph, START, END
+from langgraph.prebuilt import ToolNode, tools_condition
+
+builder = StateGraph(MessagesState)
+
+builder.add_node("tool_calling_llm", tool_calling_llm)
+builder.add_node("tools", ToolNode([multiply]))
+
+builder.add_edge(START, "tool_calling_llm")
+builder.add_conditional_edges(
+    "tool_calling_llm",
+    tools_condition,
+)
+builder.add_edge("tools", END)
+
+graph = builder.compile()
+```
+
+- `ToolNode([multiply])` tự động chạy tool call từ `AIMessage` và tạo `ToolMessage`
+- `tools_condition` kiểm tra `AIMessage` cuối: có tool call → `tools`, không có → `END`
+
+</Step>
+
+<Step>
+
+**Invoke Graph**
+
+```python
+from langchain_core.messages import HumanMessage
+
+messages = [
+    HumanMessage(content="Hello, what is 2 multiplied by 2?")
+]
+result = graph.invoke({"messages": messages})
+
+for m in result["messages"]:
+    m.pretty_print()
+```
+
+Luồng chạy:
+
+1. LLM tạo tool call `multiply(a=2, b=2)`
+2. `ToolNode` thực thi `multiply(2, 2)`
+3. Trả về `ToolMessage` với kết quả `4` rồi kết thúc ở `END`
+
+**Lưu ý:** Graph này dừng ngay sau `ToolMessage`, chưa gọi lại LLM để diễn đạt thành câu trả lời tự nhiên.
+
+</Step>
+
+</StepSlider>
+
+## 3. Router vs Agent Loop
+
+Điểm khác biệt quan trọng khi mở rộng sang Agent:
+
+| Router hiện tại | Agent Loop |
+|---|---|
+| LLM quyết định gọi tool hay không | LLM quyết định gọi tool hay trả lời |
+| Tool chạy một lần | Có thể gọi nhiều tool liên tiếp |
+| Tool xong → `END` | Tool xong → quay lại LLM |
+| Workflow đơn giản | Agent xử lý nhiều bước |
+
+Để chuyển Router thành Agent Loop, chỉ cần đổi một edge:
+
+```python
+# Router: dừng sau khi chạy tool
+builder.add_edge("tools", END)
+
+# Agent Loop: trả kết quả tool về cho LLM tiếp tục suy luận
+builder.add_edge("tools", "tool_calling_llm")
+```
+
+Khi nối ngược lại `tool_calling_llm`, LLM nhận `ToolMessage`, tiếp tục suy luận — có thể gọi thêm tool hoặc trả lời người dùng bằng ngôn ngữ tự nhiên.
+
+## 4. ReAct Agent
+
+Router chạy tool một lần rồi kết thúc. ReAct mở rộng thành agent: LLM nhận kết quả tool, tiếp tục suy luận và gọi thêm tool khi cần.
+
+ReAct gồm ba bước lặp lại:
+
+- **Reason** — LLM quyết định hành động tiếp theo
+- **Act** — Gọi tool để thực thi hành động
+- **Observe** — Nhận `ToolMessage` và đưa lại cho LLM
+
+<StepSlider>
+
+<Step>
+
+**Define Tools và Assistant**
+
+```python
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+from langgraph.graph import MessagesState, StateGraph, START
+from langgraph.prebuilt import ToolNode, tools_condition
+
+def add(a: int, b: int) -> int:
+    """Add a and b."""
+    return a + b
+
+def multiply(a: int, b: int) -> int:
+    """Multiply a and b."""
+    return a * b
+
+def divide(a: int, b: int) -> float:
+    """Divide a by b."""
+    return a / b
+
+tools = [add, multiply, divide]
+
+sys_msg = SystemMessage(content="You are a helpful assistant.")
+
+llm_with_tools = ChatOpenAI(
+    model="gpt-4o"
+).bind_tools(
+    tools,
+    parallel_tool_calls=False
+)
+
+def assistant(state: MessagesState):
+    return {
+        "messages": [
+            llm_with_tools.invoke([sys_msg] + state["messages"])
+        ]
+    }
+```
+
+`parallel_tool_calls=False` buộc mỗi lượt LLM chỉ tạo một tool call, nên phép tính chạy từng bước và dễ theo dõi hơn. `sys_msg` là system prompt — nội dung tùy bạn.
+
+</Step>
+
+<Step>
+
+**Build ReAct Graph**
+
+```python
+builder = StateGraph(MessagesState)
+
+builder.add_node("assistant", assistant)
+builder.add_node("tools", ToolNode(tools))
+
+builder.add_edge(START, "assistant")
+builder.add_conditional_edges("assistant", tools_condition)
+builder.add_edge("tools", "assistant")
+
+react_graph = builder.compile()
+```
+
+Node `tool_calling_llm` ở phần trước được đổi tên thành `assistant`. Edge quan trọng nhất là:
+
+```python
+builder.add_edge("tools", "assistant")
+```
+
+Edge này tạo vòng lặp: `tools_condition` đưa AIMessage có tool call sang `tools`, `ToolNode` trả `ToolMessage`, và `assistant` tiếp tục xử lý. Khi không còn tool call, workflow kết thúc ở `END`.
+
+</Step>
+
+<Step>
+
+**Execute Agent**
+
+```python
+result = react_graph.invoke({
+    "messages": [
+        HumanMessage(
+            content="Add 3 and 4. Multiply the output by 2. Divide the output by 5"
+        )
+    ]
+})
+```
+
+Agent chạy tuần tự:
+
+1. `add(3, 4)` → `7`
+2. `multiply(7, 2)` → `14`
+3. `divide(14, 5)` → `2.8`
+4. LLM trả lời kết quả cuối cùng
+
+LangSmith có thể trace từng lượt gọi LLM, output của tool, latency và token usage.
+
+</Step>
+
+</StepSlider>
+
+Luồng tổng quát:
+
+```text
+        START
+          |
+          v
+   +-> Assistant ----------> END   (no tool call)
+   |      |
+   |      | tool call
+   |      v
+   +---- Tools
+```
+
+## Takeaway
+
+- Router: LLM quyết định gọi tool hay trả lời, workflow chạy một lần
+- `bind_tools()` cho phép LLM tạo tool calls
+- `ToolNode` thực thi tool calls và tạo `ToolMessage`
+- `tools_condition` điều hướng sang `tools` hoặc `END`
+- Nối `tools` quay lại `assistant` tạo vòng lặp ReAct — Reason, Act, Observe
+- ReAct là nền tảng để xây agent dùng nhiều tool và tự quyết định bước tiếp theo
