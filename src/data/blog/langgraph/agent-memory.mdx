@@ -1,0 +1,173 @@
+---
+title: "Agent Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Checkpointer"
+  - "Agents"
+  - "Python"
+date: "2027-01-14"
+thumbnailText: "LangGraph Core"
+description: "Thêm conversation memory cho LangGraph Agent bằng Persistence, Checkpointer, MemorySaver và thread_id."
+---
+
+Mặc định, mỗi lần gọi `graph.invoke()` là một phiên chạy độc lập — Agent không nhớ các lượt hội thoại trước đó. LangGraph giải quyết việc này bằng **Persistence** và **Checkpointer**.
+
+## 1. Vấn đề: Agent không có Memory
+
+Với ReAct Agent (Reason → Act → Observe), nếu bạn gọi `invoke()` hai lần liên tiếp mà không có memory:
+
+```python
+# First execution
+graph.invoke({
+    "messages": [HumanMessage(content="Add 3 and 4.")]
+})
+
+# Second execution
+graph.invoke({
+    "messages": [HumanMessage(content="Multiply that by 2.")]
+})
+```
+
+Agent sẽ không hiểu `that` là kết quả `7` từ câu hỏi trước vì state không được lưu lại giữa hai lần thực thi.
+
+## 2. Persistence và Checkpointer
+
+LangGraph dùng ba khái niệm chính để duy trì trạng thái hội thoại:
+
+- **Persistence** — Cơ chế lưu trữ Graph State qua các lần thực thi
+- **Checkpointer** — Thành phần tự động lưu và khôi phục state tại từng bước chạy
+- **Thread ID** — Định danh một cuộc hội thoại để truy xuất đúng state tương ứng
+
+![Agent Memory với Checkpointer và thread_id](/images/blog/langgraph-agent-memory-flow.svg)
+
+## 3. Implement Memory với MemorySaver
+
+`MemorySaver` là checkpointer lưu state trong RAM, gọn nhẹ và phù hợp khi học hoặc develop local.
+
+<StepSlider>
+
+<Step>
+
+**Khởi tạo Checkpointer**
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+
+memory = MemorySaver()
+```
+
+</Step>
+
+<Step>
+
+**Compile Graph với Checkpointer**
+
+```python
+react_graph_memory = builder.compile(
+    checkpointer=memory
+)
+```
+
+Truyền `checkpointer` vào `compile()` giúp graph tự động lưu và khôi phục state sau mỗi bước.
+
+</Step>
+
+<Step>
+
+**Khai báo Thread ID**
+
+```python
+config = {
+    "configurable": {
+        "thread_id": "1"
+    }
+}
+```
+
+`thread_id` xác định conversation cần lưu hoặc tiếp tục.
+
+</Step>
+
+<Step>
+
+**Gửi message đầu tiên**
+
+```python
+react_graph_memory.invoke(
+    {
+        "messages": [
+            HumanMessage(content="Add 3 and 4.")
+        ]
+    },
+    config,
+)
+```
+
+</Step>
+
+<Step>
+
+**Tiếp tục conversation**
+
+```python
+react_graph_memory.invoke(
+    {
+        "messages": [
+            HumanMessage(content="Multiply that by 2.")
+        ]
+    },
+    config,
+)
+```
+
+Vì dùng cùng `thread_id = "1"`, LangGraph khôi phục lịch sử trước đó và append message mới vào state. Agent hiểu `that` chính là `7` và trả về `14`.
+
+</Step>
+
+</StepSlider>
+
+## 4. Cách Memory hoạt động
+
+Quy trình diễn ra theo từng lượt:
+
+1. User gửi message vào Graph kèm `config` chứa `thread_id`.
+2. Graph thực thi các node.
+3. Checkpointer lưu state sau mỗi bước theo `thread_id`.
+4. Ở request tiếp theo có cùng `thread_id`, LangGraph khôi phục state gần nhất.
+5. Agent tiếp tục xử lý với đầy đủ context trước đó.
+
+Lưu ý:
+
+- Cùng `thread_id` → tiếp tục conversation hiện tại
+- Khác `thread_id` → bắt đầu conversation độc lập
+- `MemorySaver` lưu trong RAM nên dữ liệu sẽ mất khi process dừng
+
+## 5. Memory trong Production
+
+Khi lên production, thay `MemorySaver` bằng persistent checkpointer:
+
+| Checkpointer | Use case |
+| --- | --- |
+| `InMemorySaver` | Development, testing |
+| `PostgresSaver` | Production, lưu state vào PostgreSQL |
+| `RedisSaver` | Khi cần persistence qua Redis |
+
+Để quan sát state và lịch sử execution trực quan khi develop, bạn có thể chạy local với LangSmith Studio (trước đây là LangGraph Studio):
+
+```bash
+langgraph dev
+```
+
+<Note>
+Memory trong bài này là **Conversation Memory** (lưu lịch sử hội thoại và Graph State theo từng thread), khác với **Long-term Semantic Memory** (ghi nhớ thông tin người dùng xuyên suốt nhiều conversation bằng Vector Database). Hai cơ chế này có thể kết hợp trong cùng một Agent: Checkpointer quản lý state của thread, còn RAG + Vector DB lo semantic retrieval.
+</Note>
+
+## Takeaway
+
+- Mặc định Agent không giữ state giữa các lần gọi `invoke()` độc lập
+- LangGraph dùng **Persistence** và **Checkpointer** để lưu và khôi phục Graph State
+- `thread_id` phân tách các conversation độc lập
+- Dùng `MemorySaver` khi develop; dùng `PostgresSaver` hoặc persistent storage trong production
+- Conversation Memory (theo thread) khác với Long-term Semantic Memory (xuyên suốt nhiều thread)

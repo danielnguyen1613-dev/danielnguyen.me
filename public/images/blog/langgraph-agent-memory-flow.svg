@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" width="820" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="820" height="300" rx="12" fill="#222222" />
+
+  <text x="410" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Agent Memory với Checkpointer &amp; thread_id
+  </text>
+
+  <!-- Turn 1 -->
+  <rect x="30" y="60" width="210" height="76" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="135" y="86" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">
+    Invoke #1 (thread_id="1")
+  </text>
+  <text x="135" y="108" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">
+    "Add 3 and 4."
+  </text>
+  <text x="135" y="125" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Result: 7
+  </text>
+
+  <!-- Graph -->
+  <rect x="305" y="60" width="210" height="76" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="410" y="88" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">
+    ReAct Graph
+  </text>
+  <text x="410" y="110" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">
+    Assistant ↔ Tools
+  </text>
+  <text x="410" y="126" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Lưu state sau mỗi bước
+  </text>
+
+  <!-- Turn 2 -->
+  <rect x="580" y="60" width="210" height="76" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="685" y="86" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">
+    Invoke #2 (thread_id="1")
+  </text>
+  <text x="685" y="108" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">
+    "Multiply that by 2."
+  </text>
+  <text x="685" y="125" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Result: 14 (nhớ "that" = 7)
+  </text>
+
+  <!-- Checkpointer -->
+  <rect x="235" y="190" width="350" height="80" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="410" y="216" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">
+    Checkpointer (MemorySaver / PostgresSaver)
+  </text>
+  <text x="410" y="238" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="500">
+    thread_id: "1" → [Human("Add 3 and 4."), AI(7), ...]
+  </text>
+  <text x="410" y="256" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Lưu checkpoint theo thread_id và khôi phục ở lượt sau
+  </text>
+
+  <!-- Arrows -->
+  <line x1="240" y1="98" x2="298" y2="98" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="580" y1="98" x2="522" y2="98" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <!-- Save / Restore arrows -->
+  <line x1="375" y1="136" x2="375" y2="183" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="365" y="165" text-anchor="end" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">Save</text>
+
+  <line x1="445" y1="190" x2="445" y2="143" stroke="#9ca3af" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+  <text x="455" y="165" text-anchor="start" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">Restore</text>
+</svg>
