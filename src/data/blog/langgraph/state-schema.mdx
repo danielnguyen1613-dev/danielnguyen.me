@@ -1,0 +1,132 @@
+---
+title: "State Schema"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "State"
+  - "TypedDict"
+  - "Dataclass"
+  - "Pydantic"
+  - "Python"
+date: "2027-01-15"
+thumbnailText: "LangGraph Core"
+description: "3 cách định nghĩa State Schema trong LangGraph: TypedDict, Dataclass và Pydantic — khi nào nên dùng loại nào."
+---
+
+**State Schema** quy định cấu trúc dữ liệu dùng chung giữa các nodes trong LangGraph: state có những keys nào và kiểu dữ liệu của từng key là gì.
+
+Mỗi key trong State tương ứng với một **channel**. Node đọc dữ liệu từ state và chỉ cần trả về dictionary chứa những keys muốn cập nhật.
+
+LangGraph hỗ trợ 3 cách định nghĩa State Schema: `TypedDict`, `Dataclass` và `Pydantic`.
+
+## 1. TypedDict
+
+Cách phổ biến và gọn nhẹ nhất để định nghĩa State.
+
+```python
+from typing import Literal
+from typing_extensions import TypedDict
+from langgraph.graph import StateGraph
+
+class State(TypedDict):
+    name: str
+    mood: Literal["happy", "sad"]
+
+def node_1(state: State):
+    return {"name": state["name"] + " is ..."}
+
+builder = StateGraph(State)
+```
+
+Đặc điểm:
+
+- Cú pháp đơn giản, dễ đọc, ít overhead
+- Hỗ trợ type hints và IDE autocomplete
+- **Không** validate tại runtime (ví dụ gán `mood = "angry"` vẫn chạy dù không nằm trong `Literal`)
+
+## 2. Dataclass
+
+Biểu diễn state dưới dạng Python object, truy cập bằng attribute thay vì dictionary key.
+
+```python
+from dataclasses import dataclass
+from typing import Literal
+from langgraph.graph import StateGraph
+
+@dataclass
+class State:
+    name: str
+    mood: Literal["happy", "sad"]
+
+def node_1(state: State):
+    return {"name": state.name + " is ..."}
+
+builder = StateGraph(State)
+graph = builder.compile()
+graph.invoke(State(name="Lance", mood="sad"))
+```
+
+Đặc điểm:
+
+- Truy cập bằng `state.name` thay vì `state["name"]`
+- Nodes vẫn return dictionary để cập nhật state
+- Có type hints nhưng **không** validate kiểu dữ liệu tại runtime
+
+## 3. Pydantic
+
+Dùng `BaseModel` khi cần validate dữ liệu chặt chẽ tại runtime.
+
+```python
+from pydantic import BaseModel, field_validator
+
+class State(BaseModel):
+    name: str
+    mood: str
+
+    @field_validator("mood")
+    @classmethod
+    def validate_mood(cls, value):
+        if value not in ["happy", "sad"]:
+            raise ValueError("Invalid mood")
+        return value
+```
+
+Khi khởi tạo với giá trị không hợp lệ:
+
+```python
+state = State(name="John", mood="angry")
+# Raises ValidationError: Invalid mood
+```
+
+Đặc điểm:
+
+- Validate dữ liệu tại runtime và hỗ trợ custom validators
+- Kiểm soát chặt dữ liệu đầu vào / business constraints
+- Truy cập bằng `state.name`
+
+## 4. So sánh và lựa chọn
+
+| Tiêu chí | TypedDict | Dataclass | Pydantic |
+| --- | --- | --- | --- |
+| Type hints | Có | Có | Có |
+| Runtime validation | Không | Không | Có |
+| Truy cập dữ liệu | `state["name"]` | `state.name` | `state.name` |
+| Custom validation | Không | Không | Có |
+| Độ phức tạp | Thấp | Thấp | Trung bình |
+
+Khi nào nên dùng loại nào:
+
+- **TypedDict** — Lựa chọn mặc định cho hầu hết LangGraph workflows vì đơn giản và ít overhead
+- **Dataclass** — Khi muốn làm việc với Python object và thích attribute access
+- **Pydantic** — Khi cần runtime validation hoặc enforce business constraints
+
+<Note>
+State Schema chỉ định nghĩa cấu trúc dữ liệu. Cách LangGraph cập nhật từng channel còn phụ thuộc vào **reducer** được cấu hình. Mặc định, giá trị mới sẽ ghi đè giá trị cũ.
+</Note>
+
+## Takeaway
+
+- State Schema định nghĩa cấu trúc dữ liệu dùng chung giữa các nodes; mỗi key là một channel
+- Nodes chỉ cần return các keys cần cập nhật, không cần return toàn bộ state
+- `TypedDict` và `Dataclass` chỉ cung cấp type hints, không validate lúc runtime
+- `Pydantic` bổ sung runtime validation và custom validators cho các workflow cần kiểm soát dữ liệu chặt chẽ
