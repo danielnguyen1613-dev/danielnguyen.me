@@ -1,0 +1,183 @@
+---
+title: "Chatbot với External DB Memory (SQLite)"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "SQLite"
+  - "Checkpointer"
+  - "Chatbot"
+  - "Python"
+date: "2027-01-20"
+thumbnailText: "LangGraph Core"
+description: "Kết hợp Conversation Summarization với SqliteSaver trong LangGraph để lưu Graph State xuống disk và khôi phục hội thoại sau khi restart."
+---
+
+Ở bài trước, `MemorySaver` lưu checkpoint trong RAM nên dữ liệu sẽ mất khi process dừng. Để chatbot giữ được hội thoại lâu dài kể cả sau khi restart, bạn chỉ cần thay bằng **External DB Checkpointer** — ví dụ `SqliteSaver`.
+
+Điểm cốt lõi: **Summary** quản lý nội dung hội thoại, còn **Checkpointer** lưu và khôi phục State.
+
+## 1. Kiến trúc tổng quan
+
+| Thành phần | Vai trò |
+| --- | --- |
+| `MessagesState` | Lưu lịch sử hội thoại |
+| `summary` | Tóm tắt các tin nhắn cũ |
+| `SqliteSaver` | Persist State xuống SQLite DB |
+
+Luồng xử lý vẫn giữ nguyên từ bài trước:
+
+```text
+User Message
+     |
+     v
+conversation (call_model)
+     |
+     v
+should_continue
+     +---- len(messages) <= 6 ---> END
+     +---- len(messages) > 6  ---> summarize_conversation ---> END
+```
+
+## 2. Thiết lập `SqliteSaver`
+
+<StepSlider>
+
+<Step>
+
+**In-memory SQLite (testing / demo)**
+
+```python
+import sqlite3
+
+conn = sqlite3.connect(":memory:", check_same_thread=False)
+```
+
+Database chỉ tồn tại trong RAM và mất khi process kết thúc — tiện cho test nhanh.
+
+</Step>
+
+<Step>
+
+**SQLite trên disk (lưu lâu dài)**
+
+```python
+import sqlite3
+
+db_path = "state_db/example.db"
+conn = sqlite3.connect(db_path, check_same_thread=False)
+```
+
+Checkpoint được ghi trực tiếp vào file `state_db/example.db`.
+
+</Step>
+
+<Step>
+
+**Compile Graph với `SqliteSaver`**
+
+```python
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+memory = SqliteSaver(conn)
+graph = workflow.compile(checkpointer=memory)
+```
+
+LangGraph tự động lưu checkpoint của State xuống SQLite sau mỗi bước — bạn không cần tự viết câu lệnh `INSERT`/`UPDATE`.
+
+</Step>
+
+</StepSlider>
+
+## 3. Graph với Summarization + SQLite
+
+State, `call_model`, `summarize_conversation` và `should_continue` giữ nguyên như bài Summarization:
+
+```python
+from typing import Literal
+from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage
+from langgraph.graph import MessagesState, StateGraph, START, END
+
+class State(MessagesState):
+    summary: str
+
+def should_continue(state: State) -> Literal["summarize_conversation", END]:
+    if len(state["messages"]) > 6:
+        return "summarize_conversation"
+    return END
+
+workflow = StateGraph(State)
+workflow.add_node("conversation", call_model)
+workflow.add_node("summarize_conversation", summarize_conversation)
+
+workflow.add_edge(START, "conversation")
+workflow.add_conditional_edges("conversation", should_continue)
+workflow.add_edge("summarize_conversation", END)
+
+graph = workflow.compile(checkpointer=memory)
+```
+
+<Note>
+`should_continue` đếm **số lượng message** (`len(messages) > 6`), không phải số lượt chat hay số token.
+</Note>
+
+## 4. Khôi phục hội thoại với `thread_id`
+
+```python
+config = {"configurable": {"thread_id": "1"}}
+
+graph.invoke(
+    {"messages": [HumanMessage(content="hi! I'm Lance")]},
+    config,
+)
+```
+
+Mỗi `thread_id` tương ứng với một cuộc hội thoại độc lập (ví dụ `1` cho User A, `2` cho User B).
+
+Kiểm tra state đã lưu:
+
+```python
+graph_state = graph.get_state(config)
+print(graph_state.values)
+# {"messages": [...], "summary": "User's name is Lance..."}
+```
+
+Khi bạn restart notebook hoặc process, chỉ cần kết nối lại đúng file `state_db/example.db` và dùng lại `thread_id = "1"` — LangGraph sẽ tự khôi phục cả `messages` lẫn `summary`.
+
+## 5. Debug với LangSmith Studio
+
+Chạy local:
+
+```bash
+langgraph dev
+```
+
+Mở Studio UI để theo dõi Graph execution, inspect State qua từng node, xem input/output của LLM và quan sát thời điểm summarization chạy.
+
+## 6. Lên Production
+
+Trong kiến trúc chatbot production (ví dụ Next.js + FastAPI + LangGraph), chỉ cần thay `SqliteSaver` bằng `PostgresSaver`:
+
+```text
+Frontend (Next.js)
+       |
+       v
+FastAPI Chat API
+       |
+       v
+LangGraph
+  +---- LLM
+  +---- Summary
+  +---- Checkpointer ---> PostgreSQL
+```
+
+<Note>
+Checkpointer không tự tạo trí nhớ thông minh — nó chỉ persist State theo từng thread. Nếu muốn chatbot nhớ thông tin người dùng xuyên suốt nhiều conversation (tên, sở thích, nghề nghiệp), bạn cần thiết kế thêm **Long-term Memory** riêng.
+</Note>
+
+## Takeaway
+
+- **Summary** giúp chatbot không quên ngữ cảnh cũ khi hội thoại dài
+- **Checkpointer (`SqliteSaver` / `PostgresSaver`)** giúp chatbot không mất trạng thái khi restart
+- **Thread ID** tách biệt và khôi phục từng cuộc hội thoại độc lập
+- **Long-term Memory** là lớp riêng nếu cần ghi nhớ thông tin xuyên suốt nhiều conversation
