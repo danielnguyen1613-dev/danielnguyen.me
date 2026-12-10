@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" width="800" height="280">
+  <rect width="800" height="280" rx="12" fill="#222222" />
+
+  <text x="400" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Ba cách kiểm soát message history trước khi gọi LLM
+  </text>
+
+  <!-- Column headers -->
+  <text x="150" y="72" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">Remove</text>
+  <text x="400" y="72" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">Filter</text>
+  <text x="650" y="72" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">Trim</text>
+
+  <!-- Cards -->
+  <rect x="50" y="90" width="200" height="130" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <rect x="300" y="90" width="200" height="130" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <rect x="550" y="90" width="200" height="130" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+
+  <text x="150" y="118" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Xóa message khỏi State</text>
+  <text x="150" y="140" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">RemoveMessage(id=...)</text>
+  <text x="150" y="162" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Cleanup history</text>
+  <text x="150" y="196" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="500">State: thay đổi</text>
+
+  <text x="400" y="118" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Chỉ chọn subset gửi LLM</text>
+  <text x="400" y="140" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">state["messages"][-1:]</text>
+  <text x="400" y="162" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Chọn context theo nhu cầu</text>
+  <text x="400" y="196" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="500">State: giữ nguyên</text>
+
+  <text x="650" y="118" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Giới hạn theo max_tokens</text>
+  <text x="650" y="140" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">trim_messages(...)</text>
+  <text x="650" y="162" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Token management</text>
+  <text x="650" y="196" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="500">State: giữ nguyên</text>
+
+  <!-- Bottom: LLM -->
+  <rect x="250" y="236" width="300" height="32" rx="16" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="400" y="257" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">LLM nhận messages đã xử lý</text>
+</svg>

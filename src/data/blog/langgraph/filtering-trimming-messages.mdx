@@ -1,0 +1,155 @@
+---
+title: "Filtering và Trimming Messages"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Messages"
+  - "Memory"
+  - "Trimming"
+  - "Python"
+date: "2027-01-18"
+thumbnailText: "LangGraph Core"
+description: "Quản lý message history trong LangGraph bằng Remove, Filter và Trim để kiểm soát token usage, latency và chi phí."
+---
+
+Khi hội thoại kéo dài, số lượng messages gửi vào LLM tăng nhanh, kéo theo **token usage, latency và chi phí** tăng theo. LangGraph có 3 cách để kiểm soát việc này:
+
+1. **Remove** — Xóa messages khỏi Graph State
+2. **Filter** — Chỉ chọn messages cần gửi vào LLM
+3. **Trim** — Giới hạn lịch sử theo số lượng tokens
+
+![Ba cách kiểm soát message history](/images/blog/langgraph-message-management.svg)
+
+## 1. Messages as State
+
+`MessagesState` quản lý lịch sử hội thoại dưới dạng một field `messages`:
+
+```python
+from langgraph.graph import MessagesState
+
+def chat_model_node(state: MessagesState):
+    return {"messages": llm.invoke(state["messages"])}
+```
+
+`messages` dùng reducer `add_messages`, nên khi node trả về message mới, LangGraph sẽ merge vào danh sách hiện có thay vì thay thế toàn bộ.
+
+## 2. Remove Messages
+
+Trả về `RemoveMessage` để xóa message khỏi State. Ví dụ dưới đây chỉ giữ lại 2 message gần nhất:
+
+```python
+from langchain_core.messages import RemoveMessage
+
+def filter_messages(state: MessagesState):
+    delete_messages = [
+        RemoveMessage(id=m.id)
+        for m in state["messages"][:-2]
+    ]
+    return {"messages": delete_messages}
+```
+
+Graph gồm hai node nối tiếp:
+
+```text
+START → filter_messages → chat_model → END
+```
+
+<Note>
+Đây là cách duy nhất trong bài làm **thay đổi Graph State**. `add_messages` đọc `id` của `RemoveMessage` và xóa đúng message tương ứng.
+</Note>
+
+## 3. Filter Messages
+
+Nếu không muốn thay đổi State, chỉ cần truyền một phần messages vào LLM:
+
+```python
+def chat_model_node(state: MessagesState):
+    return {
+        "messages": [
+            llm.invoke(state["messages"][-1:])
+        ]
+    }
+```
+
+Với lịch sử:
+
+```python
+messages = [
+    HumanMessage("Hi"),
+    AIMessage("Hello"),
+    HumanMessage("Tell me about whales"),
+]
+```
+
+LLM chỉ nhận `[HumanMessage("Tell me about whales")]`, còn State vẫn giữ đầy đủ 3 messages.
+
+## 4. Trim Messages
+
+Filter theo số lượng message không kiểm soát được số token. Một message 10 tokens và một message 2.000 tokens đều được tính như nhau. `trim_messages` giải quyết vấn đề này bằng cách giới hạn theo token budget:
+
+```python
+from langchain_core.messages import trim_messages
+from langchain_openai import ChatOpenAI
+
+def chat_model_node(state: MessagesState):
+    messages = trim_messages(
+        state["messages"],
+        max_tokens=100,
+        strategy="last",
+        token_counter=ChatOpenAI(model="gpt-4o"),
+        allow_partial=False,
+    )
+    return {"messages": [llm.invoke(messages)]}
+```
+
+| Parameter | Ý nghĩa |
+| --- | --- |
+| `max_tokens=100` | Giới hạn tối đa 100 tokens |
+| `strategy="last"` | Ưu tiên giữ messages mới nhất |
+| `token_counter` | Đếm số tokens của messages |
+| `allow_partial=False` | Không cắt một phần nội dung của message |
+
+Hai strategy thường dùng:
+
+- `last`: giữ messages gần nhất
+- `first`: ưu tiên giữ messages đầu tiên
+
+`trim_messages` chỉ trả về danh sách đã trim để gửi vào LLM; nó không xóa gì khỏi Graph State.
+
+## 5. So sánh 3 phương pháp
+
+| Tiêu chí | Remove | Filter | Trim |
+| --- | --- | --- | --- |
+| Xóa khỏi State | Có | Không | Không |
+| Thay đổi input LLM | Có | Có | Có |
+| Giới hạn theo token | Không | Không | Có |
+| Giữ history gốc | Không | Có | Có |
+| Use case | Dọn dẹp history | Chọn context | Quản lý token |
+
+## 6. Kết hợp trong AI Agent
+
+Với chatbot hoặc agent có hội thoại dài, có thể kết hợp cả ba cách theo thứ tự:
+
+1. **Remove** message cũ không còn cần thiết
+2. **Filter** các message liên quan đến câu hỏi hiện tại
+3. **Trim** để đảm bảo context nằm trong token budget
+4. Gửi kết quả vào LLM hoặc Agent
+
+Một vài ví dụ:
+
+- **Customer Support Chatbot:** giữ context của khách hàng trong phiên hiện tại
+- **RAG Chatbot:** chỉ giữ các message liên quan đến câu hỏi
+- **AI Agent:** kiểm soát context khi agent gọi nhiều tools
+- **Long-running Conversation:** giảm token usage và latency
+
+<Note>
+Trim và Filter không phải Long-term Memory. Chúng chỉ quản lý context được gửi vào model. Để chatbot nhớ thông tin qua nhiều sessions, cần kết hợp persistence, checkpointing và long-term memory.
+</Note>
+
+## Takeaway
+
+- `MessagesState` dùng `add_messages` reducer để quản lý message history
+- `RemoveMessage` xóa message khỏi Graph State theo `id`
+- Filter chỉ chọn subset messages gửi vào LLM, State không đổi
+- `trim_messages` giới hạn context theo token budget với `max_tokens` và `strategy`
+- Khi agent gọi nhiều tools, message history tăng nhanh nên cần kết hợp các cách trên để giữ chi phí và latency ổn định
