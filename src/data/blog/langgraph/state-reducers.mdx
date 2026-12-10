@@ -1,0 +1,133 @@
+---
+title: "State Reducers"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "State"
+  - "Reducers"
+  - "MessagesState"
+  - "Python"
+date: "2027-01-16"
+thumbnailText: "LangGraph Core"
+description: "Cách LangGraph hợp nhất state updates với Reducers: operator.add, custom reducer, MessagesState và add_messages."
+---
+
+Trong LangGraph, **Reducer** quy định cách hợp nhất giá trị mới mà Node trả về vào State hiện tại.
+
+Mặc định, LangGraph dùng cơ chế **overwrite** (ghi đè giá trị cũ):
+
+```python
+from typing_extensions import TypedDict
+
+class State(TypedDict):
+    foo: int
+
+def node_1(state: State):
+    return {"foo": state["foo"] + 1}
+```
+
+Với input `{"foo": 1}`, output sau `node_1` là `{"foo": 2}`.
+
+## 1. Vấn đề khi chạy Parallel Nodes
+
+Khi một Node phân nhánh sang hai Node chạy song song và cả hai cùng cập nhật một State key:
+
+![Parallel Nodes cập nhật cùng một State key](/images/blog/langgraph-state-reducers-parallel.svg)
+
+Nếu `node_2` và `node_3` cùng trả về `{"foo": state["foo"] + 1}` trong cùng một step, LangGraph sẽ báo `InvalidUpdateError` vì không biết nên giữ giá trị nào.
+
+## 2. Built-in Reducer: `operator.add`
+
+Dùng `Annotated` để gắn reducer cho một key trong State:
+
+```python
+from operator import add
+from typing import Annotated
+from typing_extensions import TypedDict
+
+class State(TypedDict):
+    foo: Annotated[list[int], add]
+```
+
+Với `list`, `operator.add` sẽ nối danh sách (`[1] + [2]` → `[1, 2]`) thay vì ghi đè:
+
+```python
+def node_2(state: State):
+    return {"foo": [2]}
+
+def node_3(state: State):
+    return {"foo": [3]}
+```
+
+Khi chạy song song, reducer sẽ gộp cả hai updates thành `[1, 2, 3]` thay vì báo lỗi.
+
+## 3. Custom Reducer
+
+Khi cần xử lý các trường hợp đặc biệt (ví dụ input có thể là `None`), bạn có thể tự viết reducer:
+
+```python
+from typing import Annotated
+from typing_extensions import TypedDict
+
+def reduce_list(left: list | None, right: list | None) -> list:
+    if not left:
+        left = []
+    if not right:
+        right = []
+    return left + right
+
+class State(TypedDict):
+    foo: Annotated[list[int], reduce_list]
+```
+
+Khác với `operator.add` (báo lỗi nếu một trong hai vế là `None`), `reduce_list` chuyển `None` thành list rỗng trước khi nối.
+
+## 4. `MessagesState` và `add_messages`
+
+Với lịch sử hội thoại, LangGraph cung cấp sẵn `MessagesState` đi kèm reducer `add_messages`:
+
+```python
+from langgraph.graph import MessagesState
+
+class State(MessagesState):
+    user_name: str
+    session_id: str
+```
+
+`MessagesState` đã có sẵn field `messages` gắn `add_messages`, bạn chỉ cần kế thừa và thêm các field riêng.
+
+Ba thao tác chính của `add_messages`:
+
+- **Append** — Thêm message mới vào cuối danh sách:
+  ```python
+  add_messages(initial_messages, new_message)
+  ```
+- **Rewrite** — Nếu message mới có cùng `id` với message cũ, message cũ sẽ được thay thế:
+  ```python
+  new_message = HumanMessage(content="Updated content", id="2")
+  ```
+- **Remove** — Xóa message theo `id` bằng `RemoveMessage`:
+  ```python
+  from langchain_core.messages import RemoveMessage
+
+  delete_messages = [RemoveMessage(id="1"), RemoveMessage(id="2")]
+  add_messages(messages, delete_messages)
+  ```
+
+## 5. Tổng kết
+
+| Thành phần | Chức năng |
+| --- | --- |
+| Default behavior | Overwrite giá trị cũ |
+| `Annotated` | Gắn reducer cho một State key |
+| `operator.add` | Gộp dữ liệu bằng phép cộng / nối list |
+| Custom Reducer | Tự định nghĩa logic hợp nhất (ví dụ xử lý `None`) |
+| `MessagesState` | State có sẵn `messages` với `add_messages` |
+| `add_messages` | Append, rewrite và remove messages |
+| `RemoveMessage` | Xóa message theo ID |
+
+## Takeaway
+
+- State Reducers quyết định cách LangGraph hợp nhất state updates — đặc biệt quan trọng khi chạy Parallel Nodes
+- Dùng `Annotated[type, reducer]` để thay đổi hành vi overwrite mặc định
+- Trong thực tế, reducer giúp tổng hợp kết quả từ nhiều sub-agents chạy song song, còn `add_messages` giúp quản lý lịch sử hội thoại (thêm, sửa, xóa theo ID)

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="760" height="270" rx="12" fill="#222222" />
+
+  <text x="380" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Parallel Nodes cập nhật cùng một State key
+  </text>
+
+  <!-- START -->
+  <rect x="30" y="108" width="90" height="44" rx="22" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="75" y="135" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">START</text>
+
+  <!-- Node 1 -->
+  <rect x="165" y="102" width="120" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="225" y="128" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Node 1</text>
+  <text x="225" y="146" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">foo: [1]</text>
+
+  <!-- Node 2 -->
+  <rect x="345" y="56" width="150" height="56" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="420" y="82" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Node 2</text>
+  <text x="420" y="100" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11">return {"foo": [2]}</text>
+
+  <!-- Node 3 -->
+  <rect x="345" y="148" width="150" height="56" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="420" y="174" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Node 3</text>
+  <text x="420" y="192" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11">return {"foo": [3]}</text>
+
+  <!-- END / Reducer -->
+  <rect x="555" y="92" width="175" height="76" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="642" y="118" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">END (Reducer)</text>
+  <text x="642" y="138" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Default → InvalidUpdateError</text>
+  <text x="642" y="156" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11">operator.add → [1, 2, 3]</text>
+
+  <!-- Arrows -->
+  <line x1="120" y1="130" x2="158" y2="130" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 285 122 L 338 86" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 285 138 L 338 174" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 495 86 L 548 120" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 495 174 L 548 140" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="380" y="244" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="12">
+    Không có reducer: hai nhánh ghi đè cùng key sẽ gây lỗi. Có reducer: LangGraph hợp nhất kết quả.
+  </text>
+</svg>
