@@ -1,0 +1,131 @@
+---
+title: "Multiple Schemas"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "State"
+  - "Schema"
+  - "Python"
+date: "2027-01-17"
+thumbnailText: "LangGraph Core"
+description: "Tách biệt internal state và public API trong LangGraph bằng Private State và Input/Output Schema."
+---
+
+Mặc định, mọi node trong Graph dùng chung một State Schema. Nhưng khi workflow phức tạp hơn, bạn thường cần tách biệt hai phần:
+
+- **Private State** — Dữ liệu trung gian chỉ trao đổi nội bộ giữa các nodes, không xuất hiện ở output
+- **Input / Output Schema** — Giới hạn đúng những keys mà Graph nhận vào và trả ra
+
+![Multiple Schemas: Public Interface vs Internal State](/images/blog/langgraph-multiple-schemas.svg)
+
+## 1. Private State
+
+Dùng `PrivateState` khi một node cần truyền dữ liệu trung gian cho node kế tiếp mà không muốn đưa key đó vào `OverallState`.
+
+```python
+from typing_extensions import TypedDict
+from langgraph.graph import StateGraph, START, END
+
+class OverallState(TypedDict):
+    foo: int
+
+class PrivateState(TypedDict):
+    baz: int
+
+def node_1(state: OverallState) -> PrivateState:
+    return {"baz": state["foo"] + 1}
+
+def node_2(state: PrivateState) -> OverallState:
+    return {"foo": state["baz"] + 1}
+
+builder = StateGraph(OverallState)
+builder.add_node("node_1", node_1)
+builder.add_node("node_2", node_2)
+builder.add_edge(START, "node_1")
+builder.add_edge("node_1", "node_2")
+builder.add_edge("node_2", END)
+
+graph = builder.compile()
+graph.invoke({"foo": 1})
+# Output: {"foo": 3}
+```
+
+Luồng chạy:
+
+1. Input (`OverallState`): `foo = 1`
+2. `node_1` nhận `OverallState`, trả về `PrivateState` với `baz = 2`
+3. `node_2` nhận `PrivateState`, trả về `OverallState` với `foo = 3`
+4. Output cuối cùng chỉ còn `{"foo": 3}` — `baz` không xuất hiện
+
+<Note>
+`PrivateState` không phải cơ chế bảo mật dữ liệu. Nó chỉ giúp tổ chức và giới hạn schema của dữ liệu trao đổi trong Graph.
+</Note>
+
+## 2. Input / Output Schema
+
+Khi muốn kiểm soát chặt public API của Graph, khai báo thêm `input_schema` và `output_schema` khi khởi tạo `StateGraph`.
+
+```python
+from typing_extensions import TypedDict
+from langgraph.graph import StateGraph
+
+class OverallState(TypedDict):
+    question: str
+    answer: str
+    notes: str
+
+class InputState(TypedDict):
+    question: str
+
+class OutputState(TypedDict):
+    answer: str
+
+def thinking_node(state: InputState):
+    return {
+        "answer": "bye",
+        "notes": "... his name is Lance",
+    }
+
+def answer_node(state: OverallState) -> OutputState:
+    return {"answer": "bye Lance"}
+
+builder = StateGraph(
+    OverallState,
+    input_schema=InputState,
+    output_schema=OutputState,
+)
+```
+
+Khi gọi `graph.invoke({"question": "hi"})`, kết quả trả về chỉ là:
+
+```python
+{"answer": "bye Lance"}
+```
+
+Dù `OverallState` chứa `question`, `answer` và `notes`, Graph chỉ nhận `question` và chỉ trả về `answer`.
+
+## 3. So sánh các Schema
+
+| Schema | Mục đích |
+| --- | --- |
+| `OverallState` | Toàn bộ dữ liệu nội bộ của Graph |
+| `PrivateState` | Dữ liệu trung gian giữa các nodes |
+| `InputState` | Giới hạn keys đầu vào của Graph |
+| `OutputState` | Giới hạn keys đầu ra của Graph |
+
+## 4. Ví dụ thực tế: Customer Support Agent
+
+Trong một Customer Support Agent:
+
+- `InputState`: `user_question`
+- **Intent Classification Node** → tạo `PrivateState` (`intent`, `confidence`, `internal_notes`)
+- **Response Generation Node** → đọc dữ liệu nội bộ và tạo câu trả lời
+- `OutputState`: `response`
+
+Cách tách này giữ API output gọn gàng cho frontend, không làm lộ `internal_notes` và dễ bảo trì khi thêm bước xử lý mới.
+
+## Takeaway
+
+- Multiple Schemas giúp tách biệt internal processing và public interface của Graph
+- `OverallState` lưu toàn bộ state nội bộ; `PrivateState` truyền dữ liệu trung gian giữa các nodes
+- `input_schema` và `output_schema` kiểm soát chính xác dữ liệu đi vào và đi ra khỏi Graph
