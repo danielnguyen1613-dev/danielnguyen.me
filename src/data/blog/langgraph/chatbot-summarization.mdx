@@ -1,0 +1,211 @@
+---
+title: "Chatbot với Message Summarization"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Summarization"
+  - "Chatbot"
+  - "Python"
+date: "2027-01-19"
+thumbnailText: "LangGraph Core"
+description: "Xây chatbot LangGraph tóm tắt hội thoại dài bằng custom summary state, conditional edge và MemorySaver để giữ context xuyên suốt nhiều lượt chat."
+---
+
+Hội thoại càng dài, số token gửi vào LLM càng lớn, kéo theo latency và chi phí. Bài này xây dựng chatbot **tóm tắt hội thoại** (Conversation Summarization) và kết hợp với **Persistent Memory** để giữ context xuyên suốt nhiều lượt chat mà không cần giữ toàn bộ lịch sử.
+
+Mục tiêu:
+
+- Giữ lại thông tin quan trọng của các cuộc hội thoại dài
+- Giảm số token gửi đến LLM
+- Giảm latency và chi phí
+- Duy trì context qua nhiều lượt chat
+
+![Chatbot với Conversation Summarization](/images/blog/langgraph-summarization-flow.svg)
+
+## 1. Custom State Schema
+
+Mở rộng `MessagesState` bằng một field `summary`:
+
+```python
+from langgraph.graph import MessagesState
+
+class State(MessagesState):
+    summary: str
+```
+
+| Field | Mục đích |
+| --- | --- |
+| `messages` | Lưu lịch sử hội thoại |
+| `summary` | Lưu bản tóm tắt của các lượt trước |
+
+`summary` là custom state do developer định nghĩa. LangGraph không tự tạo summary; bạn cần viết node để làm việc đó.
+
+## 2. Các node chính
+
+<StepSlider>
+
+<Step>
+
+**call_model: đưa summary vào context**
+
+```python
+from langchain_core.messages import SystemMessage
+
+def call_model(state: State):
+    summary = state.get("summary", "")
+
+    if summary:
+        system_message = f"Summary of conversation earlier: {summary}"
+        messages = [SystemMessage(content=system_message)] + state["messages"]
+    else:
+        messages = state["messages"]
+
+    response = model.invoke(messages)
+    return {"messages": response}
+```
+
+Nếu đã có summary, node đưa nó vào `SystemMessage` rồi ghép với các message mới. LLM nhờ đó vẫn hiểu những gì đã trao đổi trước đó.
+
+</Step>
+
+<Step>
+
+**summarize_conversation: tóm tắt rồi xóa message cũ**
+
+```python
+from langchain_core.messages import HumanMessage, RemoveMessage
+
+def summarize_conversation(state: State):
+    summary = state.get("summary", "")
+
+    if summary:
+        summary_message = (
+            f"This is summary of the conversation to date: {summary}\n\n"
+            "Extend the summary by taking into account the new messages above:"
+        )
+    else:
+        summary_message = "Create a summary of the conversation above:"
+
+    messages = state["messages"] + [HumanMessage(content=summary_message)]
+    response = model.invoke(messages)
+
+    delete_messages = [
+        RemoveMessage(id=m.id)
+        for m in state["messages"][:-2]
+    ]
+
+    return {
+        "summary": response.content,
+        "messages": delete_messages,
+    }
+```
+
+Logic:
+
+- Chưa có summary: tạo summary mới từ toàn bộ conversation
+- Đã có summary: cập nhật summary cũ bằng các message mới
+- Sau khi tóm tắt: xóa message cũ, chỉ giữ lại 2 message gần nhất
+
+`RemoveMessage` kết hợp với reducer của `MessagesState` để xóa message theo `id` khỏi State, không chỉ xóa khỏi biến local.
+
+</Step>
+
+</StepSlider>
+
+Ví dụ trước và sau khi summarize:
+
+| | Trước | Sau |
+| --- | --- | --- |
+| Messages | `Hi, I'm Lance.`, `What's my name?`, `My name is Lance.`, `I like the 49ers!`, `Who is Nick Bosa?`, ... | 2 message gần nhất |
+| Summary | (rỗng) | `User's name is Lance. He likes the San Francisco 49ers and Nick Bosa.` |
+
+## 3. Conditional Summarization
+
+Không cần summarize sau mỗi lượt chat. Dùng conditional edge để kiểm tra số lượng message:
+
+```python
+from langgraph.graph import END
+
+def should_continue(state: State):
+    messages = state["messages"]
+    if len(messages) > 6:
+        return "summarize_conversation"
+    return END
+```
+
+- `messages > 6`: chuyển sang `summarize_conversation`
+- `messages <= 6`: kết thúc graph
+
+Ghép thành graph:
+
+```python
+from langgraph.graph import StateGraph, START
+
+workflow = StateGraph(State)
+workflow.add_node("conversation", call_model)
+workflow.add_node("summarize_conversation", summarize_conversation)
+
+workflow.add_edge(START, "conversation")
+workflow.add_conditional_edges("conversation", should_continue)
+workflow.add_edge("summarize_conversation", END)
+```
+
+## 4. Persistent Memory với Checkpointer
+
+State mặc định chỉ tồn tại trong một lần thực thi graph. Để duy trì conversation qua nhiều lần `graph.invoke()`, compile graph với checkpointer:
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+
+memory = MemorySaver()
+graph = workflow.compile(checkpointer=memory)
+```
+
+`thread_id` định danh một conversation. Các lần invoke có cùng `thread_id` sẽ dùng chung state:
+
+```python
+config = {"configurable": {"thread_id": "1"}}
+
+graph.invoke({"messages": [HumanMessage(content="Hi! I'm Lance")]}, config)
+graph.invoke({"messages": [HumanMessage(content="What's my name?")]}, config)
+```
+
+Kiểm tra state hoặc summary hiện tại:
+
+```python
+graph.get_state(config).values
+graph.get_state(config).values.get("summary", "")
+```
+
+<Note>
+`MemorySaver` chỉ lưu trong RAM, nên state sẽ mất khi server restart. Với production, nên dùng persistent checkpointer như PostgreSQL.
+</Note>
+
+## 5. Summary và Checkpointer khác nhau thế nào
+
+| Tiêu chí | Summary | Checkpointer |
+| --- | --- | --- |
+| Mục đích | Nén hội thoại | Lưu và khôi phục state |
+| Giảm token | Có | Không trực tiếp |
+| Lưu message history đầy đủ | Không | Có, theo state |
+| Duy trì qua nhiều invoke | Nhờ state được persist | Có |
+| Phạm vi | Nội dung hội thoại | Thread |
+
+Hai thứ này bổ trợ nhau: summary giúp tối ưu context window, còn checkpointer giữ state qua nhiều lần gọi graph.
+
+## 6. Short-term và Long-term Memory
+
+Trong một chatbot production, có thể tách memory thành hai lớp:
+
+- **Short-term memory:** thông tin trong một conversation/thread (messages, summary, checkpointer)
+- **Long-term memory:** thông tin tái sử dụng giữa nhiều conversation (user profile, Vector DB)
+
+Bài này tập trung vào short-term memory. Long-term memory sẽ được đề cập ở bài khác.
+
+## Takeaway
+
+- LangGraph không tự động summarize; bạn cần thiết kế node tóm tắt, prompt và điều kiện kích hoạt
+- Custom `summary` trong State lưu nội dung tóm tắt, `RemoveMessage` xóa message cũ theo `id`
+- `should_continue` chỉ kích hoạt summarization khi hội thoại vượt ngưỡng
+- `MemorySaver` và `thread_id` giữ state qua nhiều lần invoke; production nên dùng persistent storage
