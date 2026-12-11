@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" width="820" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="820" height="300" rx="12" fill="#222222" />
+
+  <text x="410" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Human Feedback Node: Interrupt → update_state → Resume
+  </text>
+
+  <!-- START -->
+  <rect x="24" y="130" width="80" height="40" rx="20" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="64" y="155" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">START</text>
+
+  <!-- human_feedback -->
+  <rect x="140" y="112" width="160" height="76" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" stroke-dasharray="5,3" />
+  <text x="220" y="138" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">human_feedback</text>
+  <text x="220" y="158" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11">INTERRUPT (no-op)</text>
+  <text x="220" y="174" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">update_state(as_node=...)</text>
+
+  <!-- assistant -->
+  <rect x="360" y="112" width="130" height="76" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="425" y="146" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">assistant</text>
+  <text x="425" y="166" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">gọi LLM</text>
+
+  <!-- tools_condition diamond-ish box -->
+  <rect x="550" y="122" width="120" height="56" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="610" y="146" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">tools_condition</text>
+  <text x="610" y="164" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">có tool call?</text>
+
+  <!-- tools -->
+  <rect x="360" y="218" width="130" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="425" y="243" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">tools</text>
+  <text x="425" y="261" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">multiply(3, 3)</text>
+
+  <!-- END -->
+  <rect x="700" y="130" width="90" height="40" rx="20" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="745" y="155" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">END</text>
+
+  <!-- Arrows -->
+  <line x1="106" y1="150" x2="132" y2="150" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="302" y1="150" x2="352" y2="150" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="492" y1="150" x2="542" y2="150" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="670" y1="150" x2="692" y2="150" stroke="#9ca3af" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+  <text x="681" y="142" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">không</text>
+
+  <path d="M 610 178 L 610 246 L 492 246" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="600" y="232" text-anchor="end" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">có</text>
+
+  <path d="M 360 246 L 220 246 L 220 190" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="290" y="262" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">quay lại human_feedback</text>
+
+  <text x="410" y="292" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Node không làm gì — chỉ là điểm để con người cập nhật state.</text>
+</svg>

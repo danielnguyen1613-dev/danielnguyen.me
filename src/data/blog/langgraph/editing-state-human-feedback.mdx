@@ -1,0 +1,239 @@
+---
+title: "Editing State và Human Feedback"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Human-in-the-Loop"
+  - "State"
+  - "Agents"
+  - "Python"
+date: "2027-01-23"
+thumbnailText: "LangGraph Core"
+description: "Chỉnh sửa State khi LangGraph bị interrupt bằng update_state, as_node và node human_feedback rồi resume Agent."
+---
+
+Ở bài Breakpoints, Graph dừng lại để người dùng phê duyệt. Bài này đi xa hơn: khi Graph đang bị interrupt, con người có thể **chỉnh sửa State** trước khi Agent tiếp tục.
+
+Có ba ứng dụng chính của Human-in-the-loop:
+
+1. **Approval** — Dừng Agent để người dùng phê duyệt trước khi hành động
+2. **Debugging** — Quay lại trạng thái trước đó để kiểm tra hoặc tránh lỗi
+3. **Editing** — Cho phép chỉnh sửa State trước khi Agent chạy tiếp
+
+## 1. Chỉnh sửa State với `update_state()`
+
+Compile graph với breakpoint trước `assistant`:
+
+```python
+graph = builder.compile(
+    interrupt_before=["assistant"],
+    checkpointer=memory,
+)
+```
+
+Sau khi graph dừng, lấy state và cập nhật:
+
+```python
+state = graph.get_state(thread)
+
+graph.update_state(
+    thread,
+    {"messages": [HumanMessage(content="No, actually multiply 3 and 3!")]},
+)
+```
+
+`update_state()` đi qua reducer của State. Với `MessagesState`, key `messages` dùng `add_messages`, nên kết quả phụ thuộc vào việc message mới có ID hay không:
+
+| Cách update | Kết quả |
+| --- | --- |
+| Message không có ID | Append message mới |
+| Message có ID trùng message cũ | Thay thế message cũ |
+
+Ví dụ message không có ID: `"Multiply 2 and 3"` vẫn còn, và `"No, actually multiply 3 and 3!"` được thêm vào sau — hai message cùng tồn tại trong State.
+
+## 2. Resume Graph sau khi chỉnh sửa
+
+Truyền `None` để tiếp tục từ checkpoint đã lưu, không cần input mới:
+
+```python
+for event in graph.stream(None, thread, stream_mode="values"):
+    event["messages"][-1].pretty_print()
+```
+
+Luồng thực thi:
+
+1. User gửi `Multiply 2 and 3`
+2. `assistant` bị interrupt
+3. Human sửa thành `Multiply 3 and 3`
+4. Resume graph bằng `graph.stream(None, thread)`
+5. Tool chạy `multiply(3, 3) = 9`
+
+Vì `assistant` có breakpoint, sau khi xử lý tool, graph sẽ dừng lại trước `assistant` lần tiếp theo. Gọi `graph.stream(None, thread)` thêm lần nữa để tiếp tục.
+
+## 3. Chỉnh sửa qua LangGraph Studio và API
+
+Chạy local server:
+
+```bash
+langgraph dev
+```
+
+Dùng SDK để tạo thread và stream với breakpoint truyền trực tiếp:
+
+```python
+from langgraph_sdk import get_client
+
+client = get_client(url="http://127.0.0.1:2024")
+thread = await client.threads.create()
+
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    "agent",
+    input=initial_input,
+    stream_mode="values",
+    interrupt_before=["assistant"],
+):
+    print(chunk.event)
+```
+
+Lấy state, sửa nội dung và cập nhật lại:
+
+```python
+current_state = await client.threads.get_state(thread["thread_id"])
+last_message = current_state["values"]["messages"][-1]
+last_message["content"] = "No, actually multiply 3 and 3!"
+
+await client.threads.update_state(
+    thread["thread_id"],
+    {"messages": last_message},
+)
+```
+
+Vì `last_message` giữ nguyên ID, `add_messages` sẽ **thay thế** message hiện tại thay vì append thêm. Sau đó resume:
+
+```python
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input=None,
+    stream_mode="values",
+    interrupt_before=["assistant"],
+):
+    print(chunk.data)
+```
+
+## 4. Node `human_feedback`
+
+Thay vì sửa State từ bên ngoài, bạn có thể đặt một node chuyên nhận feedback. Node này không xử lý gì, chỉ là điểm dừng để con người can thiệp:
+
+```python
+def human_feedback(state: MessagesState):
+    pass
+```
+
+<StepSlider>
+
+<Step>
+
+**Xây dựng graph với `human_feedback`**
+
+```python
+builder = StateGraph(MessagesState)
+builder.add_node("assistant", assistant)
+builder.add_node("tools", ToolNode(tools))
+builder.add_node("human_feedback", human_feedback)
+
+builder.add_edge(START, "human_feedback")
+builder.add_edge("human_feedback", "assistant")
+builder.add_conditional_edges("assistant", tools_condition)
+builder.add_edge("tools", "human_feedback")
+
+graph = builder.compile(
+    interrupt_before=["human_feedback"],
+    checkpointer=memory,
+)
+```
+
+![Luồng graph với node human_feedback](/images/blog/langgraph-human-feedback-node.svg)
+
+</Step>
+
+<Step>
+
+**Chạy đến interrupt và nhận feedback**
+
+```python
+for event in graph.stream(initial_input, thread, stream_mode="values"):
+    event["messages"][-1].pretty_print()
+
+user_input = input("Tell me how you want to update the state: ")
+```
+
+</Step>
+
+<Step>
+
+**Cập nhật State với `as_node`**
+
+```python
+graph.update_state(
+    thread,
+    {"messages": user_input},
+    as_node="human_feedback",
+)
+```
+
+`as_node="human_feedback"` báo cho LangGraph rằng update này được thực hiện như thể `human_feedback` vừa chạy xong. Nhờ vậy, khi resume, graph tiếp tục sang `assistant` thay vì quay lại `human_feedback`.
+
+</Step>
+
+<Step>
+
+**Resume Agent**
+
+```python
+graph.stream(None, thread, stream_mode="values")
+```
+
+Agent tiếp tục thực thi với feedback mới.
+
+</Step>
+
+</StepSlider>
+
+## 5. Tổng kết
+
+| Thành phần | Công dụng |
+| --- | --- |
+| `interrupt_before` | Dừng graph trước một node |
+| `get_state()` | Lấy state hiện tại |
+| `update_state()` | Chỉnh sửa state |
+| `add_messages` | Reducer xử lý messages |
+| Message ID | Xác định message cần thay thế |
+| `as_node` | Ghi nhận update như thể một node đã chạy xong |
+| `stream(None, thread)` | Resume graph từ checkpoint |
+| `human_feedback` | Node placeholder để nhận feedback |
+
+Hai cách đưa feedback vào graph:
+
+- **`update_state()` trực tiếp:** phù hợp để debug hoặc sửa nội dung message từ bên ngoài
+- **Node `human_feedback`:** phù hợp khi workflow cần bước chờ người dùng cung cấp thông tin hoặc điều chỉnh kết quả
+
+## 6. Ví dụ thực tế: Agent đặt hàng
+
+1. User yêu cầu mua một sản phẩm
+2. Agent tìm sản phẩm và tạo đơn hàng
+3. Graph interrupt trước bước thanh toán
+4. Hiển thị thông tin đơn hàng cho User
+5. User xác nhận hoặc chỉnh sửa số lượng, địa chỉ
+6. Cập nhật State bằng `update_state()`
+7. Resume graph để tiếp tục xử lý
+
+Đây là mô hình Human-in-the-loop điển hình khi đưa Agent vào production.
+
+## Takeaway
+
+- `interrupt` dừng graph, `update_state()` cho phép con người sửa dữ liệu, còn `stream(None, thread)` tiếp tục chạy với state đã cập nhật
+- `update_state()` đi qua reducer: message có ID trùng sẽ được thay thế, message không có ID sẽ được append
+- `as_node` quyết định node tiếp theo sau khi update, giúp graph không quay lại node placeholder
+- Node `human_feedback` là cách thiết kế rõ ràng hơn khi workflow cần bước chờ feedback
