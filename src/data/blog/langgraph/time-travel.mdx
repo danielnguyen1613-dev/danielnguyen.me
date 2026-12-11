@@ -1,0 +1,180 @@
+---
+title: "Time Travel"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Time Travel"
+  - "Checkpointer"
+  - "Debugging"
+  - "Python"
+date: "2027-01-25"
+thumbnailText: "LangGraph Core"
+description: "Time Travel trong LangGraph: xem lịch sử checkpoint với get_state_history, replay và fork nhánh thực thi mới với update_state."
+---
+
+Nhờ cơ chế checkpoint, LangGraph lưu lại toàn bộ lịch sử state trong quá trình chạy. **Time Travel** cho phép bạn quay lại bất kỳ checkpoint nào với 3 khả năng chính:
+
+| Feature | Ý nghĩa |
+| --- | --- |
+| **Browsing History** | Xem lại lịch sử state của thread |
+| **Replaying** | Chạy lại từ một checkpoint cũ mà không đổi state |
+| **Forking** | Chỉnh sửa state tại một checkpoint cũ và tạo nhánh thực thi mới |
+
+## 1. Browsing History
+
+Dùng `get_state()` để lấy state hiện tại, và `get_state_history()` để lấy toàn bộ danh sách checkpoint của thread:
+
+```python
+config = {"configurable": {"thread_id": "1"}}
+
+current_state = graph.get_state(config)
+all_states = list(graph.get_state_history(config))
+```
+
+Thứ tự danh sách:
+
+- `all_states[0]`: checkpoint mới nhất (current state)
+- `all_states[-1]`: checkpoint cũ nhất
+
+Mỗi checkpoint gồm các thuộc tính chính:
+
+| Property | Ý nghĩa |
+| --- | --- |
+| `values` | State tại thời điểm checkpoint |
+| `next` | Node tiếp theo cần thực thi |
+| `config` | Chứa `thread_id` và `checkpoint_id` |
+
+## 2. Replaying
+
+Giả sử Agent đã chạy `Multiply 2 and 3` và trả về `6`. Để chạy lại từ checkpoint nhận input ban đầu:
+
+```python
+to_replay = all_states[-2]
+
+for event in graph.stream(None, to_replay.config, stream_mode="values"):
+    event["messages"][-1].pretty_print()
+```
+
+Truyền `input=None` kèm `to_replay.config` báo cho LangGraph tiếp tục từ đúng checkpoint đó thay vì chạy lại từ đầu.
+
+## 3. Forking
+
+Thay vì chỉ replay, **Forking** cho phép sửa input ở quá khứ (ví dụ đổi `"Multiply 2 and 3"` thành `"Multiply 5 and 3"`) để tạo nhánh thực thi mới.
+
+![Time Travel: Forking từ một Checkpoint cũ](/images/blog/langgraph-time-travel-fork.svg)
+
+<StepSlider>
+
+<Step>
+
+**Chọn checkpoint cần fork**
+
+```python
+to_fork = all_states[-2]
+to_fork.values["messages"]
+```
+
+</Step>
+
+<Step>
+
+**Update state kèm `id` của message cũ**
+
+```python
+from langchain_core.messages import HumanMessage
+
+fork_config = graph.update_state(
+    to_fork.config,
+    {
+        "messages": [
+            HumanMessage(
+                content="Multiply 5 and 3",
+                id=to_fork.values["messages"][0].id,
+            )
+        ]
+    },
+)
+```
+
+Truyền trùng `id` để reducer `add_messages` **thay thế** message cũ thay vì append thêm message mới.
+
+</Step>
+
+<Step>
+
+**Chạy nhánh mới từ `fork_config`**
+
+```python
+for event in graph.stream(None, fork_config, stream_mode="values"):
+    event["messages"][-1].pretty_print()
+```
+
+Agent gọi `multiply(5, 3)` và trả về `15`, trong khi nhánh gốc (`6`) vẫn được giữ nguyên trong lịch sử.
+
+</Step>
+
+</StepSlider>
+
+## 4. Time Travel qua LangGraph API
+
+Với LangGraph SDK, bạn truyền trực tiếp `checkpoint_id` khi replay hoặc fork:
+
+```python
+# Lấy lịch sử và replay
+states = await client.threads.get_history(thread["thread_id"])
+to_replay = states[-2]
+
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input=None,
+    stream_mode="values",
+    checkpoint_id=to_replay["checkpoint_id"],
+):
+    print(chunk.data)
+```
+
+Fork qua SDK:
+
+```python
+forked_input = {
+    "messages": HumanMessage(
+        content="Multiply 3 and 3",
+        id=to_fork["values"]["messages"][0]["id"],
+    )
+}
+
+forked_config = await client.threads.update_state(
+    thread["thread_id"],
+    forked_input,
+    checkpoint_id=to_fork["checkpoint_id"],
+)
+
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input=None,
+    stream_mode="updates",
+    checkpoint_id=forked_config["checkpoint_id"],
+):
+    print(chunk.data)
+```
+
+## 5. Tổng kết API
+
+| API | Chức năng |
+| --- | --- |
+| `get_state()` | Lấy state hiện tại |
+| `get_state_history()` | Lấy lịch sử checkpoint |
+| `update_state()` | Chỉnh sửa state và tạo checkpoint mới |
+| `graph.stream(None, config)` | Replay hoặc chạy tiếp từ checkpoint |
+| `threads.get_history()` | Lấy lịch sử qua SDK |
+| `threads.update_state()` | Update state tại checkpoint qua SDK |
+| `runs.stream(..., checkpoint_id=...)` | Chạy và stream từ checkpoint qua SDK |
+
+## Takeaway
+
+- **Browsing History** để xem quá khứ, **Replaying** để chạy lại không đổi state, **Forking** để sửa state và rẽ nhánh mới
+- Truyền trùng `id` của message khi fork để thay thế thay vì append
+- Forking tạo checkpoint mới và không xóa lịch sử nhánh gốc
+- Hữu ích trong thực tế cho debugging (tái hiện lỗi tại một checkpoint), Human-in-the-loop (sửa đơn hàng trước bước tạo đơn) và thử nghiệm nhiều hướng xử lý từ cùng một state
