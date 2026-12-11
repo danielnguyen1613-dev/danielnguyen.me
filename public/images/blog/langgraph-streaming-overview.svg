@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" width="800" height="280">
+  <rect width="800" height="280" rx="12" fill="#222222" />
+
+  <text x="400" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Streaming trong LangGraph
+  </text>
+
+  <!-- Graph execution line -->
+  <rect x="40" y="56" width="720" height="36" rx="8" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="400" y="79" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">
+    START → conversation (LLM) → should_continue → END
+  </text>
+
+  <!-- Column cards -->
+  <rect x="40" y="112" width="220" height="112" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="150" y="138" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">updates</text>
+  <text x="150" y="162" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Chỉ phần state vừa đổi</text>
+  <text x="150" y="182" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">graph.stream()</text>
+  <text x="150" y="202" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Theo dõi node thay đổi gì</text>
+
+  <rect x="290" y="112" width="220" height="112" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="400" y="138" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">values</text>
+  <text x="400" y="162" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Toàn bộ state sau mỗi node</text>
+  <text x="400" y="182" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">graph.stream()</text>
+  <text x="400" y="202" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Debug trạng thái graph</text>
+
+  <rect x="540" y="112" width="220" height="112" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+  <text x="650" y="138" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600">messages / tokens</text>
+  <text x="650" y="162" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12">Token từ LLM theo thời gian thực</text>
+  <text x="650" y="182" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">astream_events() / stream_mode="messages"</text>
+  <text x="650" y="202" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Hiển thị realtime</text>
+
+  <!-- Bottom: API -->
+  <rect x="40" y="240" width="720" height="28" rx="14" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="400" y="259" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">Qua LangGraph API: client.runs.stream() (langgraph dev, port 2024)</text>
+</svg>

@@ -1,0 +1,196 @@
+---
+title: "Streaming"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Streaming"
+  - "LangGraph API"
+  - "Python"
+date: "2027-01-21"
+thumbnailText: "LangGraph Core"
+description: "Stream dữ liệu khi LangGraph đang chạy: updates, values, token streaming với astream_events và stream qua LangGraph API."
+---
+
+Nếu chờ toàn bộ graph chạy xong mới trả kết quả, người dùng sẽ phải đợi lâu. **Streaming** cho phép bạn nhận dữ liệu ngay trong lúc graph thực thi — theo từng node, hoặc từng token của LLM.
+
+![Các cách streaming trong LangGraph](/images/blog/langgraph-streaming-overview.svg)
+
+## 1. Ba stream mode chính
+
+| Mode | Ý nghĩa | Dữ liệu nhận được |
+| --- | --- | --- |
+| `updates` | Stream phần state thay đổi | State được cập nhật bởi từng node |
+| `values` | Stream toàn bộ state | Toàn bộ state sau mỗi node |
+| `messages` | Stream message từ LLM | Token và message từ LLM |
+
+### `updates`: chỉ lấy phần thay đổi
+
+```python
+for chunk in graph.stream(
+    {"messages": [HumanMessage(content="hi")]},
+    config,
+    stream_mode="updates",
+):
+    print(chunk)
+```
+
+Output mẫu:
+
+```python
+{
+    "conversation": {
+        "messages": [AIMessage(content="Hello!")]
+    }
+}
+```
+
+Mode này chỉ trả về update của node vừa chạy, không kèm toàn bộ state, nên tiết kiệm dữ liệu khi state lớn.
+
+### `values`: lấy toàn bộ state
+
+```python
+for event in graph.stream(
+    {"messages": [input_message]},
+    config,
+    stream_mode="values",
+):
+    print(event)
+```
+
+Mỗi event là toàn bộ state sau node. Cách này tiện để debug, nhưng có thể trả lại cả dữ liệu cũ đã có trong state.
+
+<Note>
+Phân biệt nhanh: `updates` trả lời **"node vừa thay đổi gì?"**, còn `values` trả lời **"state hiện tại đang có gì?"**.
+</Note>
+
+## 2. Stream LLM token
+
+`graph.stream()` chỉ cho bạn thấy state sau khi node chạy xong. Nếu muốn hiển thị từng token ngay khi LLM đang generate, dùng `astream_events()`:
+
+```python
+async for event in graph.astream_events(
+    {"messages": [input_message]},
+    config,
+    version="v2",
+):
+    if event["event"] == "on_chat_model_stream":
+        chunk = event["data"]["chunk"]
+        print(chunk.content, end="")
+```
+
+Một số event quan trọng:
+
+| Event | Ý nghĩa |
+| --- | --- |
+| `on_chat_model_start` | LLM bắt đầu chạy |
+| `on_chat_model_stream` | LLM đang generate token |
+| `on_chat_model_end` | LLM hoàn thành |
+
+Khi graph có nhiều node cùng gọi LLM, lọc theo `langgraph_node` để tránh lấy nhầm token từ node khác:
+
+```python
+if (
+    event["event"] == "on_chat_model_stream"
+    and event["metadata"].get("langgraph_node") == "conversation"
+):
+    print(event["data"]["chunk"].content)
+```
+
+## 3. Streaming qua LangGraph API
+
+Khi graph được chạy qua LangGraph API, client sẽ kết nối với server thay vì gọi trực tiếp graph trong code.
+
+<StepSlider>
+
+<Step>
+
+**Khởi chạy server**
+
+```bash
+langgraph dev
+```
+
+</Step>
+
+<Step>
+
+**Kết nối client và tạo thread**
+
+```python
+from langgraph_sdk import get_client
+
+client = get_client(url="http://127.0.0.1:2024")
+thread = await client.threads.create()
+```
+
+</Step>
+
+<Step>
+
+**Chạy graph và stream với `values`**
+
+```python
+async for event in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input={"messages": [input_message]},
+    stream_mode="values",
+):
+    print(event)
+```
+
+</Step>
+
+<Step>
+
+**Stream với `messages` mode**
+
+```python
+async for event in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input={"messages": [input_message]},
+    stream_mode="messages",
+):
+    print(event.event)
+```
+
+| Event | Ý nghĩa |
+| --- | --- |
+| `metadata` | Metadata của run, ví dụ Run ID |
+| `messages/partial` | Message đang được generate, có thể chứa token |
+| `messages/complete` | Message hoàn chỉnh |
+
+</Step>
+
+</StepSlider>
+
+`messages` mode là lựa chọn phù hợp khi bạn muốn nhận cả token đang sinh lẫn message hoàn chỉnh qua API.
+
+## 4. Tổng hợp các cách streaming
+
+| Cách | Áp dụng | Mode / Event |
+| --- | --- | --- |
+| `graph.stream()` | Local graph, sync | `updates`, `values` |
+| `graph.astream_events()` | Local graph, async | LLM lifecycle events, token, metadata |
+| `client.runs.stream()` | LangGraph API | `values`, `messages` |
+
+## 5. Khi nào dùng cách nào?
+
+| Use case | Nên dùng |
+| --- | --- |
+| Theo dõi node nào đang chạy và thay đổi gì | `updates` |
+| Debug toàn bộ state của graph | `values` |
+| Hiển thị token realtime trong local code | `astream_events()` |
+| Stream chatbot qua API | `client.runs.stream()` |
+| Theo dõi message và tool calls qua API | `messages` |
+
+## Takeaway
+
+- `updates` và `values` khác nhau ở lượng state được trả về mỗi lần
+- Token streaming là một luồng khác với state streaming
+- `astream_events()` cho phép theo dõi event bên trong node, đặc biệt là LLM
+- Lọc theo `langgraph_node` để không lấy nhầm token từ node khác
+- Với chatbot Next.js + FastAPI + LangGraph, backend có thể nhận event từ `client.runs.stream()` rồi chuyển tiếp qua SSE đến frontend
+
+Bài tiếp theo trong Module 3 sẽ đi sâu vào **Human-in-the-loop**: cho phép người dùng can thiệp vào quá trình thực thi graph, chẳng hạn duyệt hoặc từ chối một hành động của Agent.
