@@ -1,0 +1,164 @@
+---
+title: "Breakpoints"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Breakpoints"
+  - "Human-in-the-Loop"
+  - "Agents"
+  - "Python"
+date: "2027-01-22"
+thumbnailText: "LangGraph Core"
+description: "Tạm dừng LangGraph Agent trước khi chạy tool bằng interrupt_before, checkpointer và resume với input=None."
+---
+
+**Breakpoint** cho phép tạm dừng Agent trước hoặc sau một node để con người can thiệp (*Human-in-the-loop*) — phổ biến nhất là phê duyệt trước khi thực thi tool nhạy cảm.
+
+| Mục đích | Ý nghĩa | Ví dụ |
+| --- | --- | --- |
+| **Approval** | Chờ con người phê duyệt | Xác nhận trước khi gửi email |
+| **Debugging** | Dừng để kiểm tra hoặc chạy lại | Kiểm tra state trước khi gọi API |
+| **Editing** | Cho phép chỉnh sửa state | Sửa nội dung trước khi gửi |
+
+![Breakpoint tạm dừng trước node tools](/images/blog/langgraph-breakpoints-flow.svg)
+
+## 1. Thiết lập và chạy Breakpoint
+
+<StepSlider>
+
+<Step>
+
+**Compile Graph với `interrupt_before` và `checkpointer`**
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+
+memory = MemorySaver()
+graph = builder.compile(
+    interrupt_before=["tools"],
+    checkpointer=memory,
+)
+```
+
+- `interrupt_before=["tools"]`: dừng graph ngay trước khi chạy node `tools`
+- `checkpointer=memory`: lưu state hiện tại (messages, tool call, vị trí tiếp theo) để có thể resume
+
+</Step>
+
+<Step>
+
+**Chạy graph đến Breakpoint**
+
+```python
+from langchain_core.messages import HumanMessage
+
+initial_input = {"messages": HumanMessage(content="Multiply 2 and 3")}
+thread = {"configurable": {"thread_id": "1"}}
+
+for event in graph.stream(initial_input, thread, stream_mode="values"):
+    event["messages"][-1].pretty_print()
+```
+
+`assistant` gọi LLM và trả về `AIMessage` chứa tool call `multiply(2, 3)`. Khi chuẩn bị sang `tools`, breakpoint kích hoạt và dừng lại — tool chưa chạy.
+
+</Step>
+
+<Step>
+
+**Kiểm tra trạng thái đang dừng**
+
+```python
+state = graph.get_state(thread)
+state.next    # ('tools',)
+state.values  # Toàn bộ state hiện tại
+```
+
+`state.next` trả về `('tools',)` xác nhận graph đang chờ trước node `tools`.
+
+</Step>
+
+<Step>
+
+**Resume bằng `input=None` kèm User Approval**
+
+```python
+user_approval = input("Do you want to call the tool? (yes/no): ")
+
+if user_approval.lower() == "yes":
+    for event in graph.stream(None, thread, stream_mode="values"):
+        event["messages"][-1].pretty_print()
+else:
+    print("Operation cancelled by user.")
+```
+
+Truyền `None` **không** xóa state — nó báo cho LangGraph tiếp tục từ checkpoint gần nhất: chạy `tools` (`6`), quay lại `assistant`, và trả lời `"The result is 6."`.
+
+</Step>
+
+</StepSlider>
+
+<Note>
+Đoạn `else` trên chỉ in thông báo hủy, chưa cập nhật trạng thái từ chối vào graph. Trong production, bạn nên xử lý rejection rõ ràng trong luồng graph.
+</Note>
+
+## 2. Breakpoints qua LangGraph API
+
+Khi chạy qua LangGraph Server API, bạn có thể truyền `interrupt_before` trực tiếp lúc gọi `client.runs.stream()` thay vì cố định lúc compile:
+
+```python
+# Chạy đến breakpoint
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="agent",
+    input=initial_input,
+    stream_mode="values",
+    interrupt_before=["tools"],
+):
+    print(chunk)
+
+# Tiếp tục từ checkpoint với input=None
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    "agent",
+    input=None,
+    stream_mode="values",
+):
+    print(chunk)
+```
+
+| Tiêu chí | Local Graph | LangGraph API |
+| --- | --- | --- |
+| Gọi stream | `graph.stream()` | `client.runs.stream()` |
+| Định danh luồng | `thread` config | `thread_id` |
+| Cấu hình breakpoint | Khi `compile()` | Truyền trực tiếp khi stream |
+| Persistence | `MemorySaver` | Server tự quản lý |
+
+## 3. Ví dụ thực tế: Email Agent
+
+1. **User:** "Gửi email báo giá cho khách hàng."
+2. **Agent:** Soạn email và tạo tool call `send_email`.
+3. **Breakpoint:** Dừng trước node `tools`.
+4. **Human Approval:** Người dùng xem nội dung rồi chọn Approve hoặc Reject.
+5. **Execution:** Nếu Approve, `send_email` mới được thực thi.
+
+## 4. Tổng kết
+
+| Thành phần | Vai trò |
+| --- | --- |
+| `interrupt_before` | Dừng trước một node |
+| `interrupt_after` | Dừng sau một node |
+| `checkpointer` | Lưu và khôi phục state |
+| `thread_id` | Xác định một luồng hội thoại |
+| `get_state()` / `state.next` | Kiểm tra state hiện tại và node kế tiếp |
+| `graph.stream(None, thread)` | Tiếp tục thực thi từ checkpoint |
+
+<Note>
+`interrupt_before` phù hợp để minh họa breakpoint đơn giản. Với ứng dụng production cần gửi dữ liệu cần duyệt ra UI và nhận quyết định trả về, hãy dùng `interrupt()` kết hợp `Command(resume=...)`.
+</Note>
+
+## Takeaway
+
+- Breakpoint không ngăn LLM tạo tool call — nó dừng ngay trước (hoặc sau) node để chờ kiểm tra/phê duyệt
+- Bắt buộc có `checkpointer` để lưu state khi dừng và resume lại bằng `input=None`
+- `state.next` cho biết node tiếp theo đang chờ thực thi
+- Với LangGraph API, có thể truyền `interrupt_before` linh hoạt ngay trong `client.runs.stream()`
