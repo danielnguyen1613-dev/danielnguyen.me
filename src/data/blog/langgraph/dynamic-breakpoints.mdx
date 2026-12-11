@@ -1,0 +1,171 @@
+---
+title: "Dynamic Breakpoints"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Breakpoints"
+  - "Human-in-the-Loop"
+  - "NodeInterrupt"
+  - "Python"
+date: "2027-01-24"
+thumbnailText: "LangGraph Core"
+description: "Dừng LangGraph theo điều kiện runtime bằng NodeInterrupt, cập nhật State trước khi resume và so sánh với Static Breakpoints."
+---
+
+Khác với **Static Breakpoints** (cố định bằng `interrupt_before` lúc compile), **Dynamic Breakpoints** cho phép chính Node quyết định khi nào cần dừng dựa trên điều kiện lúc runtime.
+
+Ví dụ với AI Agent đặt hàng: đơn dưới 1 triệu thì tự xử lý, từ 1 triệu trở lên thì dừng để người dùng xác nhận.
+
+![Dynamic Breakpoint với NodeInterrupt](/images/blog/langgraph-dynamic-breakpoints.svg)
+
+## 1. Dùng `NodeInterrupt` bên trong Node
+
+```python
+from langgraph.errors import NodeInterrupt
+
+def step_2(state: State) -> State:
+    if len(state["input"]) > 5:
+        raise NodeInterrupt(
+            f"Received input that is longer than 5 characters: {state['input']}"
+        )
+    print("---Step 2---")
+    return state
+```
+
+Khi `len(state["input"]) > 5`, `raise NodeInterrupt(...)` yêu cầu LangGraph dừng ngay tại `step_2` và lưu kèm lý do interrupt để ứng dụng hiển thị cho user.
+
+<Note>
+`NodeInterrupt` không phải exception báo lỗi thông thường mà là tín hiệu interrupt có chủ đích của LangGraph. Graph vẫn cần compile với `checkpointer` (ví dụ `MemorySaver`) để lưu trạng thái và resume được.
+</Note>
+
+## 2. Chạy, kiểm tra và Resume
+
+<StepSlider>
+
+<Step>
+
+**Chạy Graph đến điều kiện interrupt**
+
+```python
+initial_input = {"input": "hello world"}
+thread_config = {"configurable": {"thread_id": "1"}}
+
+for event in graph.stream(initial_input, thread_config, stream_mode="values"):
+    print(event)
+```
+
+`step_1` chạy xong, sang `step_2` gặp `"hello world"` dài hơn 5 ký tự nên Graph dừng lại.
+
+</Step>
+
+<Step>
+
+**Kiểm tra trạng thái đang dừng**
+
+```python
+state = graph.get_state(thread_config)
+print(state.next)   # ('step_2',)
+print(state.tasks)  # Chứa thông tin và lý do của NodeInterrupt
+```
+
+`state.next` là `('step_2',)` — tức `step_2` vẫn là node tiếp theo cần chạy.
+
+</Step>
+
+<Step>
+
+**Resume mà chưa sửa State**
+
+```python
+for event in graph.stream(None, thread_config, stream_mode="values"):
+    print(event)
+```
+
+Resume **không** bỏ qua node bị interrupt — LangGraph chạy lại `step_2` từ đầu. Vì `input` vẫn là `"hello world"`, Graph lại tiếp tục dừng.
+
+</Step>
+
+<Step>
+
+**Cập nhật State rồi Resume**
+
+```python
+graph.update_state(thread_config, {"input": "hi"})
+
+for event in graph.stream(None, thread_config, stream_mode="values"):
+    print(event)
+```
+
+`step_2` chạy lại với `"hi"` (≤ 5 ký tự), không còn interrupt, tiếp tục sang `step_3` và kết thúc.
+
+</Step>
+
+</StepSlider>
+
+## 3. Dùng với LangGraph API
+
+Với LangGraph Server SDK, luồng tương tự nhưng gọi qua `client`:
+
+```python
+# 1. Chạy đến interrupt
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="dynamic_breakpoints",
+    input={"input": "hello world"},
+    stream_mode="values",
+):
+    print(chunk.event, chunk.data)
+
+# 2. Kiểm tra state
+current_state = await client.threads.get_state(thread["thread_id"])
+print(current_state["next"])
+
+# 3. Update state và resume
+await client.threads.update_state(thread["thread_id"], {"input": "hi!"})
+
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="dynamic_breakpoints",
+    input=None,
+    stream_mode="values",
+):
+    print(chunk.event, chunk.data)
+```
+
+| Local Graph | LangGraph API |
+| --- | --- |
+| `graph.stream()` | `client.runs.stream()` |
+| `graph.get_state()` | `client.threads.get_state()` |
+| `graph.update_state()` | `client.threads.update_state()` |
+| `thread_config` | `thread_id` |
+
+## 4. Static vs Dynamic Breakpoints
+
+| Tiêu chí | Static Breakpoint | Dynamic Breakpoint |
+| --- | --- | --- |
+| Cấu hình | Lúc `compile()` Graph | Bên trong Node |
+| Điều kiện | Không phụ thuộc runtime | Kiểm tra điều kiện runtime |
+| Cách dừng | Trước hoặc sau Node | Ngay khi Node phát sinh interrupt |
+| API | `interrupt_before`, `interrupt_after` | `NodeInterrupt` |
+
+## 5. Lưu ý cho code LangGraph hiện đại
+
+`NodeInterrupt` là API dùng trong bài học. Với các workflow Human-in-the-loop mới trong production, nên ưu tiên `interrupt()` từ `langgraph.types` kết hợp `Command(resume=...)` để nhận trực tiếp phản hồi từ người dùng:
+
+```python
+from langgraph.types import Command, interrupt
+
+def approval_node(state):
+    approved = interrupt({"question": "Do you approve this action?"})
+    return {"approved": approved}
+
+# Resume với quyết định của user
+graph.invoke(Command(resume=True), config=thread_config)
+```
+
+## Takeaway
+
+- **Static Breakpoint** do developer đặt trước điểm dừng; **Dynamic Breakpoint** do Node tự quyết định dựa trên logic runtime
+- `NodeInterrupt` dừng Graph kèm lý do interrupt để hiển thị cho user
+- Resume sẽ chạy lại Node bị interrupt từ đầu — cần `update_state()` nếu muốn vượt qua điều kiện dừng
+- Với workflow Human-in-the-loop mới, ưu tiên `interrupt()` và `Command(resume=...)`
