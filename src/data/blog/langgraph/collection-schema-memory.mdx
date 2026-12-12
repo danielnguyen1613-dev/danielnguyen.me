@@ -1,0 +1,259 @@
+---
+title: "Collection Schema Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Trustcall"
+  - "Collection Schema"
+  - "Python"
+date: "2027-02-01"
+thumbnailText: "LangGraph Core"
+description: "Lưu long-term memory dạng Collection Schema với LangGraph Store và Trustcall: mỗi memory là một entry, hỗ trợ insert và update tự động."
+---
+
+**Profile Schema** gom mọi thông tin vào một object cố định. Khi thông tin tăng dần, việc mở rộng schema và cập nhật dữ liệu trở nên phức tạp. **Collection Schema** là hướng linh hoạt hơn: mỗi memory được lưu thành **một entry riêng** trong một collection.
+
+![Profile Schema vs Collection Schema](/images/blog/langgraph-collection-schema.svg)
+
+## 1. Profile vs Collection
+
+| Tiêu chí | Profile Schema | Collection Schema |
+| --- | --- | --- |
+| Cấu trúc | Một object, nhiều thuộc tính | Nhiều memory độc lập |
+| Phù hợp | Thông tin cấu trúc rõ ràng (tên, địa điểm, nghề nghiệp) | Thông tin tăng liên tục |
+| Cập nhật | Sửa một object | Insert hoặc update từng entry |
+
+Ví dụ user nói *"My name is Lance. I like to bike. I enjoy going to bakeries. I want to visit Japan this winter."*, collection có thể chứa:
+
+```python
+[
+    {"content": "User's name is Lance."},
+    {"content": "User likes biking."},
+    {"content": "User enjoys going to bakeries."},
+    {"content": "User wants to visit Japan this winter."},
+]
+```
+
+## 2. Định nghĩa Schema và lưu vào Store
+
+```python
+from pydantic import BaseModel, Field
+
+class Memory(BaseModel):
+    content: str = Field(description="The main content of the memory.")
+
+class MemoryCollection(BaseModel):
+    memories: list[Memory] = Field(description="A list of memories about the user.")
+```
+
+Dùng `with_structured_output()` để model trả về object đúng schema, rồi lưu từng memory vào Store:
+
+```python
+import uuid
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage
+from langgraph.store.memory import InMemoryStore
+
+model = ChatOpenAI(model="gpt-4o", temperature=0)
+model_with_structure = model.with_structured_output(MemoryCollection)
+
+memory_collection = model_with_structure.invoke([
+    HumanMessage(content="My name is Lance. I like to bike.")
+])
+
+in_memory_store = InMemoryStore()
+namespace = ("1", "memories")  # (user_id, "memories")
+
+for memory in memory_collection.memories:
+    key = str(uuid.uuid4())
+    in_memory_store.put(namespace, key, memory.model_dump())
+
+for memory in in_memory_store.search(namespace):
+    print(memory.dict())
+```
+
+<Note>
+`InMemoryStore` chỉ giữ dữ liệu trong bộ nhớ process, không bền vững khi ứng dụng khởi động lại.
+</Note>
+
+## 3. Cập nhật Memory với Trustcall
+
+Nếu chỉ dùng structured output, mỗi lần chỉ **insert** được memory mới. Ví dụ user từng nói *"I like biking"* rồi sau đó nói *"I used to like biking, but now I prefer swimming"* — collection sẽ chứa cả hai thông tin mâu thuẫn. **Trustcall** giải quyết bằng cách vừa insert vừa update memory hiện có.
+
+<StepSlider>
+
+<Step>
+
+**Khởi tạo extractor**
+
+```python
+from trustcall import create_extractor
+
+trustcall_extractor = create_extractor(
+    model,
+    tools=[Memory],
+    tool_choice="Memory",
+    enable_inserts=True,
+)
+```
+
+`enable_inserts=True` cho phép Trustcall tạo memory mới bên cạnh việc update memory cũ.
+
+</Step>
+
+<Step>
+
+**Extract memory từ hội thoại**
+
+```python
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+
+instruction = "Extract memories from the following conversation:"
+
+conversation = [
+    HumanMessage(content="Hi, I'm Lance."),
+    AIMessage(content="Nice to meet you, Lance."),
+    HumanMessage(content="This morning I had a nice bike ride in San Francisco."),
+]
+
+result = trustcall_extractor.invoke({
+    "messages": [SystemMessage(content=instruction)] + conversation
+})
+
+for memory in result["responses"]:
+    print(memory)
+```
+
+Kết quả gồm `messages` (tool calls), `responses` (memory đã extract) và `response_metadata`.
+
+</Step>
+
+<Step>
+
+**Update và insert đồng thời**
+
+Chuyển memory hiện có sang định dạng `(id, tool_name, value)` rồi truyền vào `existing`:
+
+```python
+existing_memories = [
+    (str(i), "Memory", memory.model_dump())
+    for i, memory in enumerate(result["responses"])
+]
+
+result = trustcall_extractor.invoke({
+    "messages": updated_conversation,
+    "existing": existing_memories,
+})
+```
+
+Trustcall tự quyết định **update** memory cũ hay **insert** memory mới, và trả về `json_doc_id` trong metadata để xác định document cần cập nhật.
+
+</Step>
+
+</StepSlider>
+
+## 4. Xây chatbot với Collection Memory
+
+Chatbot có hai node: `call_model` đọc memory cá nhân hóa câu trả lời, `write_memory` cập nhật collection qua Trustcall.
+
+```python
+MODEL_SYSTEM_MESSAGE = """
+You are a helpful chatbot.
+
+You have a long term memory which keeps track
+of information you learn about the user over time.
+
+Current Memory:
+{memory}
+"""
+
+def call_model(state, config, store):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memories", user_id)
+
+    memories = store.search(namespace)
+    info = "\n".join(f"- {mem.value['content']}" for mem in memories)
+
+    system_msg = MODEL_SYSTEM_MESSAGE.format(memory=info)
+    response = model.invoke([SystemMessage(content=system_msg)] + state["messages"])
+    return {"messages": response}
+```
+
+`write_memory` truyền memory hiện có cho Trustcall và dùng `json_doc_id` làm key khi lưu lại:
+
+```python
+def write_memory(state, config, store):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memories", user_id)
+
+    existing_items = store.search(namespace)
+    existing_memories = (
+        [(item.key, "Memory", item.value) for item in existing_items]
+        if existing_items else None
+    )
+
+    updated_messages = list(
+        merge_message_runs(
+            messages=[SystemMessage(content=TRUSTCALL_INSTRUCTION)] + state["messages"]
+        )
+    )
+
+    result = trustcall_extractor.invoke({
+        "messages": updated_messages,
+        "existing": existing_memories,
+    })
+
+    for memory, metadata in zip(result["responses"], result["response_metadata"]):
+        store.put(
+            namespace,
+            metadata.get("json_doc_id", str(uuid.uuid4())),
+            memory.model_dump(mode="json"),
+        )
+```
+
+Nhờ `json_doc_id`, memory được Trustcall cập nhật sẽ ghi đè đúng entry cũ thay vì tạo thêm entry mới.
+
+## 5. Ghép graph, `thread_id` và `user_id`
+
+```python
+from langgraph.graph import StateGraph, MessagesState, START, END
+from langgraph.store.memory import InMemoryStore
+from langgraph.checkpoint.memory import MemorySaver
+
+builder = StateGraph(MessagesState)
+builder.add_node("call_model", call_model)
+builder.add_node("write_memory", write_memory)
+
+builder.add_edge(START, "call_model")
+builder.add_edge("call_model", "write_memory")
+builder.add_edge("write_memory", END)
+
+across_thread_memory = InMemoryStore()
+within_thread_memory = MemorySaver()
+
+graph = builder.compile(
+    checkpointer=within_thread_memory,
+    store=across_thread_memory,
+)
+```
+
+| Thành phần | Mục đích |
+| --- | --- |
+| `MemorySaver` | Lưu conversation state trong cùng thread |
+| `InMemoryStore` | Lưu long-term memory xuyên nhiều thread |
+
+`thread_id` xác định cuộc hội thoại, còn `user_id` xác định người dùng và long-term memory của họ:
+
+```python
+config = {"configurable": {"thread_id": "1", "user_id": "1"}}
+```
+
+Để test, chạy vài lượt hội thoại ở thread 1 (giới thiệu tên, kể về sở thích đi xe đạp và bakery), kiểm tra collection bằng `across_thread_memory.search(("memories", "1"))`. Sau đó đổi sang `thread_id = "2"` nhưng giữ nguyên `user_id = "1"` và hỏi *"What bakeries do you recommend for me?"* — chatbot vẫn dùng được thông tin đã lưu ở thread trước.
+
+## Takeaway
+
+- **Collection Schema** lưu mỗi memory thành một entry độc lập, phù hợp khi thông tin người dùng tăng liên tục
+- **Trustcall** với `enable_inserts=True` vừa insert memory mới vừa update memory cũ, dùng `json_doc_id` để xác định entry cần cập nhật
+- **Checkpointer** lưu conversation theo `thread_id`, **Store** lưu long-term memory theo `user_id` — hai cơ chế có vai trò khác nhau
+- Long-term memory giúp chatbot không phải bắt đầu từ đầu ở mỗi cuộc hội thoại mới

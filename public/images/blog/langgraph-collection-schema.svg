@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" width="840" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="300" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Profile Schema vs Collection Schema
+  </text>
+
+  <!-- Profile -->
+  <rect x="30" y="58" width="220" height="150" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="140" y="82" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Profile Schema</text>
+  <text x="140" y="104" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">1 object, cấu trúc cố định</text>
+  <rect x="50" y="118" width="180" height="76" rx="8" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="140" y="140" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">name: "Lance"</text>
+  <text x="140" y="158" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">interests: [biking, ...]</text>
+  <text x="140" y="176" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">location: "San Francisco"</text>
+
+  <!-- Collection -->
+  <rect x="290" y="58" width="520" height="150" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.6" />
+  <text x="550" y="82" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Collection Schema</text>
+  <text x="550" y="104" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Nhiều memory độc lập, mỗi memory là một entry (key = id)</text>
+
+  <rect x="306" y="120" width="238" height="30" rx="6" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="425" y="140" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">"User's name is Lance."</text>
+  <rect x="556" y="120" width="238" height="30" rx="6" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="675" y="140" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">"User likes biking."</text>
+  <rect x="306" y="160" width="238" height="30" rx="6" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="425" y="180" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">"User enjoys going to bakeries."</text>
+  <rect x="556" y="160" width="238" height="30" rx="6" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="675" y="180" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">"User wants to visit Japan this winter."</text>
+
+  <!-- Trustcall bar -->
+  <rect x="290" y="226" width="520" height="52" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="550" y="248" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">Trustcall (enable_inserts=True)</text>
+  <text x="550" y="266" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11">Insert memory mới · Update memory cũ theo json_doc_id</text>
+  <line x1="550" y1="208" x2="550" y2="220" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+</svg>
