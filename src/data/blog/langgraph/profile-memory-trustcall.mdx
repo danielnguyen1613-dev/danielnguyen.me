@@ -1,0 +1,300 @@
+---
+title: "Profile Memory với Trustcall"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Trustcall"
+  - "Structured Output"
+  - "Python"
+date: "2027-01-31"
+thumbnailText: "LangGraph Core"
+description: "Xây chatbot nhớ thông tin người dùng bằng User Profile schema, LangGraph Store và Trustcall để trích xuất và cập nhật structured memory."
+---
+
+Lưu long-term memory dưới dạng nhiều đoạn text rời rạc sẽ khó quản lý khi dữ liệu tăng. Một cách gọn hơn là dùng **Profile Memory**: gom thông tin người dùng vào một **schema duy nhất** và cập nhật dần theo hội thoại.
+
+Bài này kết hợp:
+
+- **LangGraph Store** — lưu Long-term Memory
+- **Pydantic** — định nghĩa schema `UserProfile`
+- **Trustcall** — trích xuất và cập nhật dữ liệu có cấu trúc
+- **Checkpointer** — Short-term Memory trong từng thread
+
+![Profile Memory với LangGraph Store và Trustcall](/images/blog/langgraph-profile-memory-trustcall.svg)
+
+## 1. Từ Semantic Memory sang Profile Memory
+
+Thay vì nhiều memory riêng lẻ:
+
+```python
+memories = [
+    "User's name is Lance.",
+    "User likes biking.",
+    "User enjoys coffee.",
+]
+```
+
+ta dùng một profile có cấu trúc rõ ràng:
+
+```python
+user_profile = {
+    "user_name": "Lance",
+    "interests": ["biking", "technology", "coffee"],
+}
+```
+
+Lưu và đọc profile bằng Store:
+
+```python
+from langgraph.store.memory import InMemoryStore
+
+in_memory_store = InMemoryStore()
+
+user_id = "1"
+namespace = (user_id, "memory")
+key = "user_profile"
+
+in_memory_store.put(namespace, key, user_profile)
+
+profile = in_memory_store.get(namespace, key)
+print(profile.value)
+```
+
+## 2. Structured Output và giới hạn của nó
+
+`with_structured_output()` bắt LLM trả về dữ liệu đúng schema:
+
+```python
+from typing import List
+from pydantic import BaseModel, Field
+from langchain_openai import ChatOpenAI
+
+class UserProfile(BaseModel):
+    user_name: str = Field(description="The user's preferred name")
+    interests: List[str] = Field(description="A list of the user's interests")
+
+model = ChatOpenAI(model="gpt-4o", temperature=0)
+model_with_structure = model.with_structured_output(UserProfile)
+```
+
+Cách này hoạt động tốt với schema đơn giản, nhưng gặp hai vấn đề khi schema phức tạp (nhiều nested object) hoặc khi cập nhật profile:
+
+- Model có thể tạo dữ liệu không qua được validation
+- Mỗi lần cập nhật phải generate lại toàn bộ schema — tốn token, dễ mất dữ liệu đã lưu, khó kiểm soát thay đổi nhỏ
+
+## 3. Trustcall
+
+**Trustcall** hỗ trợ trích xuất và **cập nhật** structured data bằng tool calling, thay vì luôn tạo lại toàn bộ object.
+
+<StepSlider>
+
+<Step>
+
+**Tạo extractor**
+
+```python
+from trustcall import create_extractor
+
+trustcall_extractor = create_extractor(
+    model,
+    tools=[UserProfile],
+    tool_choice="UserProfile",
+)
+```
+
+- `model`: LLM dùng để trích xuất
+- `tools`: các schema extractor được dùng
+- `tool_choice`: schema cần dùng
+
+</Step>
+
+<Step>
+
+**Trích xuất profile từ hội thoại**
+
+```python
+from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+
+conversation = [
+    HumanMessage(content="Hi, I'm Lance."),
+    AIMessage(content="Nice to meet you, Lance."),
+    HumanMessage(content="I really like biking around San Francisco."),
+]
+
+result = trustcall_extractor.invoke({
+    "messages": [
+        SystemMessage(content="Extract the user profile from the following conversation")
+    ] + conversation
+})
+
+schema = result["responses"]
+user_profile = schema[0].model_dump()
+```
+
+| Field | Mô tả |
+| --- | --- |
+| `messages` | Các `AIMessage` chứa tool calls |
+| `responses` | Các object đã parse theo schema |
+| `response_metadata` | Metadata về việc cập nhật object hiện có |
+
+</Step>
+
+<Step>
+
+**Cập nhật profile hiện có**
+
+```python
+result = trustcall_extractor.invoke(
+    {
+        "messages": [
+            SystemMessage(
+                content="Update the memory (JSON doc) to incorporate new information from the following conversation"
+            )
+        ] + updated_conversation
+    },
+    {"existing": {"UserProfile": schema[0].model_dump()}},
+)
+
+updated_profile = result["responses"][0].model_dump()
+```
+
+Khi truyền `existing`, Trustcall dùng **JSON Patch** để chỉ sửa phần cần thiết. Ví dụ khi user nói "I really like to go to a bakery after biking", `interests` được bổ sung thêm `"visiting bakeries"` thay vì sinh lại toàn bộ profile.
+
+</Step>
+
+</StepSlider>
+
+<Note>
+Ví dụ JSON Patch (`{"op": "add", "path": "/interests/-", "value": "visiting bakeries"}`) chỉ minh họa ý tưởng, không phải output cố định của mọi lần chạy Trustcall.
+</Note>
+
+## 4. Xây chatbot với Profile Memory
+
+Chatbot có hai node: `call_model` đọc profile để cá nhân hóa, `write_memory` dùng Trustcall để cập nhật profile.
+
+Schema đầy đủ:
+
+```python
+class UserProfile(BaseModel):
+    user_name: str = Field(description="The user's preferred name")
+    user_location: str = Field(description="The user's location")
+    interests: list = Field(description="A list of the user's interests")
+
+trustcall_extractor = create_extractor(
+    model,
+    tools=[UserProfile],
+    tool_choice="UserProfile",
+)
+```
+
+**`call_model`** lấy profile từ Store, format rồi đưa vào system prompt:
+
+```python
+def call_model(state: MessagesState, config: RunnableConfig, store: BaseStore):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memory", user_id)
+
+    existing_memory = store.get(namespace, "user_memory")
+
+    if existing_memory and existing_memory.value:
+        memory_dict = existing_memory.value
+        formatted_memory = (
+            f"Name: {memory_dict.get('user_name', 'Unknown')}\n"
+            f"Location: {memory_dict.get('user_location', 'Unknown')}\n"
+            f"Interests: {', '.join(memory_dict.get('interests', []))}"
+        )
+    else:
+        formatted_memory = None
+
+    system_msg = MODEL_SYSTEM_MESSAGE.format(memory=formatted_memory)
+    response = model.invoke([SystemMessage(content=system_msg)] + state["messages"])
+    return {"messages": response}
+```
+
+**`write_memory`** gọi Trustcall với profile hiện có (hoặc `None` nếu chưa có) rồi lưu lại:
+
+```python
+def write_memory(state: MessagesState, config: RunnableConfig, store: BaseStore):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memory", user_id)
+
+    existing_memory = store.get(namespace, "user_memory")
+    existing_profile = (
+        {"UserProfile": existing_memory.value} if existing_memory else None
+    )
+
+    result = trustcall_extractor.invoke({
+        "messages": [SystemMessage(content=TRUSTCALL_INSTRUCTION)] + state["messages"],
+        "existing": existing_profile,
+    })
+
+    updated_profile = result["responses"][0].model_dump()
+    store.put(namespace, "user_memory", updated_profile)
+```
+
+Nếu `existing_profile` là `None`, Trustcall sẽ tạo profile mới.
+
+## 5. Ghép graph và kiểm tra Cross-Thread
+
+```python
+builder = StateGraph(MessagesState)
+builder.add_node("call_model", call_model)
+builder.add_node("write_memory", write_memory)
+
+builder.add_edge(START, "call_model")
+builder.add_edge("call_model", "write_memory")
+builder.add_edge("write_memory", END)
+
+across_thread_memory = InMemoryStore()
+within_thread_memory = MemorySaver()
+
+graph = builder.compile(
+    checkpointer=within_thread_memory,
+    store=across_thread_memory,
+)
+```
+
+| Thành phần | Mục đích | Phạm vi | Định danh |
+| --- | --- | --- | --- |
+| `MemorySaver` | Lưu conversation state | Trong một thread | `thread_id` |
+| `InMemoryStore` | Lưu user profile | Xuyên nhiều thread | `user_id` |
+
+Chạy ở thread 1 để chatbot học thông tin:
+
+```python
+config = {"configurable": {"thread_id": "1", "user_id": "1"}}
+
+for msg in [
+    "Hi, my name is Lance",
+    "I like to bike around San Francisco",
+    "I also enjoy going to bakeries",
+]:
+    for chunk in graph.stream(
+        {"messages": [HumanMessage(content=msg)]},
+        config,
+        stream_mode="values",
+    ):
+        chunk["messages"][-1].pretty_print()
+```
+
+Sang thread mới nhưng giữ nguyên `user_id`:
+
+```python
+config = {"configurable": {"thread_id": "2", "user_id": "1"}}
+
+graph.stream(
+    {"messages": [HumanMessage(content="What bakeries do you recommend for me?")]},
+    config,
+    stream_mode="values",
+)
+```
+
+Dù là thread mới không có lịch sử, chatbot vẫn đọc được profile đã lưu và cá nhân hóa câu trả lời.
+
+## Takeaway
+
+- **Profile Memory** gom thông tin người dùng vào một schema duy nhất, dễ quản lý hơn nhiều memory text rời rạc
+- `with_structured_output()` phù hợp với schema đơn giản; **Trustcall** xử lý tốt hơn khi schema phức tạp hoặc cần cập nhật
+- Trustcall dùng tool calling và **JSON Patch** để chỉ sửa phần cần thiết, tránh sinh lại toàn bộ profile
+- `thread_id` quản lý Short-term Memory (Checkpointer), `user_id` quản lý Long-term Memory (Store): một user có thể có nhiều thread nhưng dùng chung một profile

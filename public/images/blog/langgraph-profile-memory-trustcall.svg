@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" width="840" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="300" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Profile Memory với LangGraph Store và Trustcall
+  </text>
+
+  <!-- User Message -->
+  <rect x="24" y="116" width="120" height="52" rx="26" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="84" y="147" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">User Message</text>
+
+  <!-- call_model -->
+  <rect x="190" y="104" width="150" height="76" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="265" y="130" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">call_model</text>
+  <text x="265" y="150" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Đọc profile → System Prompt</text>
+  <text x="265" y="166" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">LLM tạo response</text>
+
+  <!-- write_memory -->
+  <rect x="390" y="104" width="150" height="76" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.6" />
+  <text x="465" y="130" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">write_memory</text>
+  <text x="465" y="150" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">Trustcall Extractor</text>
+  <text x="465" y="166" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Extract / Update (JSON Patch)</text>
+
+  <!-- Store -->
+  <rect x="610" y="92" width="206" height="100" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.6" />
+  <text x="713" y="118" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">LangGraph Store</text>
+  <text x="713" y="140" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">("memory", user_id)</text>
+  <text x="713" y="158" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">key: "user_memory"</text>
+  <text x="713" y="178" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">{user_name, user_location, interests}</text>
+
+  <!-- Checkpointer -->
+  <rect x="190" y="220" width="350" height="40" rx="8" fill="#2e2e2e" stroke="#525252" stroke-width="1" stroke-dasharray="4,3" />
+  <text x="365" y="245" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Checkpointer (thread_id): short-term memory trong từng thread</text>
+
+  <!-- Arrows -->
+  <line x1="144" y1="142" x2="183" y2="142" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="340" y1="142" x2="383" y2="142" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="540" y1="142" x2="603" y2="142" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="571" y="134" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">put()</text>
+
+  <!-- Store -> call_model (read) -->
+  <path d="M 713 92 L 713 66 L 265 66 L 265 97" fill="none" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+  <text x="490" y="60" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">get() profile</text>
+
+  <text x="420" y="284" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Thread mới, cùng user_id → vẫn đọc được profile đã lưu trong Store.
+  </text>
+</svg>
