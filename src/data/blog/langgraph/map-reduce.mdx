@@ -1,0 +1,157 @@
+---
+title: "Map-Reduce"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Map-Reduce"
+  - "Send"
+  - "Parallelization"
+  - "Python"
+date: "2027-01-28"
+thumbnailText: "LangGraph Core"
+description: "Pattern Map-Reduce trong LangGraph với Send() API và reducer operator.add để chia nhỏ tác vụ động, chạy song song và tổng hợp kết quả."
+---
+
+**Map-Reduce** chia một công việc lớn thành nhiều tác vụ nhỏ chạy song song (**Map**), sau đó gom kết quả để tổng hợp (**Reduce**). Trong LangGraph, pattern này được triển khai bằng `Send()` API kết hợp với Reducer.
+
+Ví dụ: yêu cầu AI tạo 3 câu chuyện cười về động vật (`Dogs`, `Cats`, `Birds`) rồi chọn câu hay nhất.
+
+![Map-Reduce với Send() API trong LangGraph](/images/blog/langgraph-map-reduce-send.svg)
+
+## 1. Xây dựng Map-Reduce Graph
+
+<StepSlider>
+
+<Step>
+
+**Định nghĩa State và Reducer**
+
+```python
+import operator
+from typing import Annotated
+from typing_extensions import TypedDict
+
+class OverallState(TypedDict):
+    topic: str
+    subjects: list
+    jokes: Annotated[list, operator.add]
+    best_selected_joke: str
+
+class JokeState(TypedDict):
+    subject: str
+```
+
+`jokes` gắn reducer `operator.add` để nối kết quả từ nhiều nhánh MAP chạy song song (`["Joke A"] + ["Joke B"] + ["Joke C"]`).
+
+`JokeState` là state riêng cho node MAP — không bắt buộc giống `OverallState`.
+
+</Step>
+
+<Step>
+
+**`generate_topics` — Tạo danh sách task**
+
+```python
+def generate_topics(state: OverallState):
+    prompt = subjects_prompt.format(topic=state["topic"])
+    response = model.with_structured_output(Subjects).invoke(prompt)
+    return {"subjects": response.subjects}
+```
+
+Với `{"topic": "animals"}`, LLM trả về `{"subjects": ["Dogs", "Cats", "Birds"]}`.
+
+</Step>
+
+<Step>
+
+**`continue_to_jokes` — Tạo nhánh động bằng `Send`**
+
+```python
+from langgraph.types import Send
+
+def continue_to_jokes(state: OverallState):
+    return [
+        Send("generate_joke", {"subject": s})
+        for s in state["subjects"]
+    ]
+```
+
+`Send(node_name, node_state)` tạo ra N nhánh thực thi song song cho node `generate_joke`, mỗi nhánh nhận một `subject` riêng.
+
+</Step>
+
+<Step>
+
+**`generate_joke` (MAP) và `best_joke` (REDUCE)**
+
+```python
+def generate_joke(state: JokeState):
+    prompt = joke_prompt.format(subject=state["subject"])
+    response = model.with_structured_output(Joke).invoke(prompt)
+    return {"jokes": [response.joke]}
+
+def best_joke(state: OverallState):
+    jokes = "\n\n".join(state["jokes"])
+    prompt = best_joke_prompt.format(topic=state["topic"], jokes=jokes)
+    response = model.with_structured_output(BestJoke).invoke(prompt)
+    return {"best_selected_joke": state["jokes"][response.id]}
+```
+
+Sau khi tất cả nhánh MAP hoàn thành và ghi vào `jokes`, `best_joke` mới chạy để chọn joke hay nhất theo `response.id` (index bắt đầu từ 0).
+
+</Step>
+
+<Step>
+
+**Kết nối Graph**
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+graph = StateGraph(OverallState)
+graph.add_node("generate_topics", generate_topics)
+graph.add_node("generate_joke", generate_joke)
+graph.add_node("best_joke", best_joke)
+
+graph.add_edge(START, "generate_topics")
+graph.add_conditional_edges(
+    "generate_topics",
+    continue_to_jokes,
+    ["generate_joke"],
+)
+graph.add_edge("generate_joke", "best_joke")
+graph.add_edge("best_joke", END)
+
+app = graph.compile()
+```
+
+LangGraph tự động đợi toàn bộ nhánh `Send` hoàn thành trước khi chuyển sang `best_joke`.
+
+</Step>
+
+</StepSlider>
+
+## 2. Parallelization vs Map-Reduce với `Send`
+
+| Tiêu chí | Parallelization tĩnh | Map-Reduce với `Send` |
+| --- | --- | --- |
+| Số nhánh | Cố định lúc thiết kế graph | Động, phụ thuộc dữ liệu runtime |
+| Input | Dùng chung State của graph | Truyền state riêng cho từng nhánh |
+| Use case | Chạy vài bước độc lập biết trước | Xử lý danh sách có kích thước thay đổi |
+
+## 3. Ứng dụng thực tế: Multi-Agent Research Assistant
+
+Với yêu cầu *"Research về React Server Components và viết báo cáo tổng hợp"*:
+
+1. **Generate questions** — Tách thành các câu hỏi con (architecture, performance, security, best practices)
+2. **MAP (`Send`)** — Chạy song song các nhánh nghiên cứu cho từng câu hỏi
+3. **REDUCE** — `Report Writer` gom toàn bộ kết quả thành báo cáo hoàn chỉnh
+
+Mỗi nhánh MAP có thể là một node thông thường hoặc một sub-agent độc lập, tùy độ phức tạp của bài toán.
+
+## Takeaway
+
+- `Send` tạo số lượng nhánh thực thi động lúc runtime và truyền state riêng cho từng nhánh
+- Kết hợp `Send` với reducer (`Annotated[list, operator.add]`) để gom kết quả song song mà không xung đột
+- Node MAP có thể dùng state schema riêng (`JokeState`), không cần giống `OverallState`
+- Đây là pattern cốt lõi cho Research Agent, Document Processing và các Multi-Agent workflow
