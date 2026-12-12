@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 270" width="800" height="270">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="800" height="270" rx="12" fill="#222222" />
+
+  <text x="400" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Parallelization: Fan-out và Fan-in
+  </text>
+
+  <!-- START -->
+  <rect x="24" y="112" width="80" height="40" rx="20" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="64" y="137" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">START</text>
+
+  <!-- search_web (top branch) -->
+  <rect x="180" y="50" width="150" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="255" y="74" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">search_web</text>
+  <text x="255" y="92" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Tavily · chạy song song</text>
+
+  <!-- search_wikipedia (bottom branch) -->
+  <rect x="180" y="168" width="150" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="255" y="192" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">search_wikipedia</text>
+  <text x="255" y="210" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">chạy song song</text>
+
+  <!-- generate_answer (fan-in) -->
+  <rect x="400" y="112" width="160" height="56" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.6" />
+  <text x="480" y="136" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">generate_answer</text>
+  <text x="480" y="154" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">Fan-in: chờ cả hai nhánh</text>
+
+  <!-- END -->
+  <rect x="620" y="120" width="80" height="40" rx="20" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="660" y="145" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">END</text>
+
+  <!-- State box -->
+  <rect x="180" y="238" width="440" height="0" rx="8" fill="none" stroke="none" />
+
+  <!-- Arrows: START -> branches -->
+  <path d="M 104 128 L 172 82" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 104 144 L 172 190" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <!-- Arrows: branches -> generate_answer -->
+  <path d="M 330 82 L 392 124" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 330 192 L 392 156" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <!-- Arrow: generate_answer -> END -->
+  <line x1="560" y1="140" x2="612" y2="140" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="400" y="256" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Cả hai nhánh ghi vào context; reducer operator.add nối kết quả trước khi generate_answer chạy.
+  </text>
+</svg>

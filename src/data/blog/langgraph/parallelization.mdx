@@ -1,0 +1,220 @@
+---
+title: "Parallelization"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Parallelization"
+  - "Reducers"
+  - "Multi-agent"
+  - "Python"
+date: "2027-01-26"
+thumbnailText: "LangGraph Core"
+description: "Chạy nhiều node song song trong LangGraph với fan-out, fan-in, reducer operator.add và workflow tìm kiếm Wikipedia + Tavily."
+---
+
+Khi nhiều công việc không phụ thuộc lẫn nhau, bạn nên chạy chúng **song song** thay vì tuần tự. LangGraph hỗ trợ điều này qua hai khái niệm:
+
+- **Fan-out:** một node phân nhánh công việc sang nhiều node chạy song song
+- **Fan-in:** chờ các nhánh hoàn thành rồi gom kết quả để xử lý tiếp
+
+![Fan-out và Fan-in trong LangGraph](/images/blog/langgraph-parallelization-research.svg)
+
+## 1. Khai báo Fan-out và Fan-in
+
+```python
+builder.add_edge(START, "a")
+
+# Fan-out: A chia việc cho B và C
+builder.add_edge("a", "b")
+builder.add_edge("a", "c")
+
+# Fan-in: D chờ kết quả của B và C
+builder.add_edge("b", "d")
+builder.add_edge("c", "d")
+
+builder.add_edge("d", END)
+```
+
+B và C có thể chạy song song thay vì phải chờ nhau.
+
+## 2. Reducer: xử lý xung đột State
+
+Giả sử State chỉ có một key:
+
+```python
+class State(TypedDict):
+    state: List[str]
+```
+
+Node B và node C cùng trả về:
+
+```python
+return {"state": ["I'm B"]}   # node B
+return {"state": ["I'm C"]}   # node C
+```
+
+Hai node ghi vào cùng key `state` trong cùng một superstep. Không có reducer, LangGraph sẽ báo `InvalidUpdateError` vì không biết nên giữ giá trị nào.
+
+Giải pháp là gắn reducer `operator.add` cho key đó:
+
+```python
+import operator
+from typing import Annotated
+
+class State(TypedDict):
+    state: Annotated[list, operator.add]
+```
+
+Khi đó các update được nối lại thay vì ghi đè:
+
+```python
+["I'm A"] + ["I'm B"] + ["I'm C"]
+# ["I'm A", "I'm B", "I'm C"]
+```
+
+<Note>
+Không có reducer, State dùng cơ chế ghi đè. Có reducer, LangGraph biết cách kết hợp nhiều update vào cùng một key.
+</Note>
+
+## 3. Chờ các nhánh có độ dài khác nhau
+
+Khi một nhánh dài hơn nhánh kia, bạn có thể truyền danh sách node vào `add_edge` để node đích chỉ chạy sau khi **tất cả** node nguồn hoàn thành:
+
+```python
+builder.add_edge("a", "b")
+builder.add_edge("a", "c")
+builder.add_edge("b", "b2")
+
+# D chỉ chạy sau khi cả B2 và C hoàn thành
+builder.add_edge(["b2", "c"], "d")
+```
+
+## 4. Thứ tự cập nhật State
+
+Trong cùng một superstep, bạn không kiểm soát trực tiếp thứ tự các update được áp dụng. Nếu thứ tự quan trọng, có hai cách tiếp cận:
+
+**Cách 1: custom reducer có sắp xếp**
+
+```python
+def sorting_reducer(left, right):
+    if not isinstance(left, list):
+        left = [left]
+    if not isinstance(right, list):
+        right = [right]
+    return sorted(left + right, reverse=False)
+
+class State(TypedDict):
+    state: Annotated[list, sorting_reducer]
+```
+
+**Cách 2: ghi vào field riêng rồi tổng hợp ở sink node**
+
+1. Mỗi node ghi kết quả vào một field riêng biệt
+2. Một sink node đọc các field đó, sắp xếp và tổng hợp
+3. Xóa các field tạm sau khi tổng hợp xong
+
+## 5. Ứng dụng thực tế: Research workflow
+
+Ví dụ này tìm thông tin từ hai nguồn rồi đưa cho LLM tổng hợp câu trả lời:
+
+- **Wikipedia**: `search_wikipedia`
+- **Web Search**: `search_web` (Tavily)
+- **Tổng hợp**: `generate_answer`
+
+State:
+
+```python
+class State(TypedDict):
+    question: str
+    answer: str
+    context: Annotated[list, operator.add]
+```
+
+<StepSlider>
+
+<Step>
+
+**Khai báo node**
+
+```python
+builder.add_node("search_web", search_web)
+builder.add_node("search_wikipedia", search_wikipedia)
+builder.add_node("generate_answer", generate_answer)
+```
+
+</Step>
+
+<Step>
+
+**Nối các nhánh song song**
+
+```python
+builder.add_edge(START, "search_wikipedia")
+builder.add_edge(START, "search_web")
+
+builder.add_edge("search_wikipedia", "generate_answer")
+builder.add_edge("search_web", "generate_answer")
+```
+
+Hai node tìm kiếm chạy song song và cùng ghi vào `context`. Reducer `operator.add` nối kết quả của cả hai nguồn, sau đó `generate_answer` dùng toàn bộ `context` để trả lời.
+
+</Step>
+
+</StepSlider>
+
+## 6. Gọi graph qua LangGraph API
+
+Khởi chạy server:
+
+```bash
+langgraph dev
+```
+
+Gọi graph bằng SDK:
+
+```python
+from langgraph_sdk import get_client
+
+client = get_client(url="http://127.0.0.1:2024")
+thread = await client.threads.create()
+
+async for event in client.runs.stream(
+    thread["thread_id"],
+    assistant_id="parallelization",
+    input={"question": "How were Nvidia Q2 2025 earnings?"},
+    stream_mode="values",
+):
+    if event.data is not None:
+        answer = event.data.get("answer")
+        if answer:
+            print(answer["content"])
+```
+
+| Tham số | Ý nghĩa |
+| --- | --- |
+| `thread_id` | ID của conversation |
+| `assistant_id` | Graph đã được đăng ký hoặc deploy trên server |
+| `input` | Input truyền vào graph |
+| `stream_mode="values"` | Nhận snapshot State sau mỗi lần cập nhật |
+
+## 7. Tổng kết
+
+| Khái niệm | Ý nghĩa |
+| --- | --- |
+| Fan-out | Phân nhánh để node chạy song song |
+| Fan-in | Hội tụ các nhánh về một node |
+| Reducer | Kết hợp các State update |
+| `operator.add` | Nối list |
+| `InvalidUpdateError` | Nhiều node ghi cùng key mà không có reducer phù hợp |
+| `add_edge(["b", "c"], "d")` | Chờ cả B và C hoàn thành |
+| Custom reducer | Tự định nghĩa cách kết hợp State |
+| `stream_mode="values"` | Stream snapshot State |
+
+Với một AI Research Assistant, mô hình này có thể mở rộng thành nhiều agent chạy song song: một agent tìm trên web, một agent tìm trong Wikipedia, một agent truy vấn database nội bộ, và một agent cuối cùng tổng hợp kết quả.
+
+## Takeaway
+
+- Fan-out và fan-in giúp nhiều node làm việc đồng thời rồi hội tụ về một điểm
+- Node ghi cùng một key trong cùng superstep cần có reducer, nếu không sẽ gặp `InvalidUpdateError`
+- `add_edge([...], target)` đảm bảo target chỉ chạy khi tất cả node nguồn đã hoàn thành
+- Thứ tự update trong cùng superstep không được kiểm soát trực tiếp; cần thứ tự cụ thể thì dùng custom reducer hoặc sink node
