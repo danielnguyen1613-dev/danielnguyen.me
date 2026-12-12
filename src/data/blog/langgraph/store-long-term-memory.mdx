@@ -1,0 +1,243 @@
+---
+title: "Store: Long-Term Memory"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Store"
+  - "Chatbot"
+  - "Python"
+date: "2027-01-30"
+thumbnailText: "LangGraph Core"
+description: "Dùng LangGraph Store để xây long-term memory cho chatbot, chia sẻ thông tin người dùng xuyên nhiều thread và kết hợp với Checkpointer."
+---
+
+Checkpointer chỉ nhớ hội thoại **trong một thread**. Nếu user mở một thread mới, chatbot sẽ quên mọi thứ — ví dụ user nói "I like pizza" ở thread 1, sang thread 2 hỏi "What food would you recommend?" thì bot không biết sở thích đó.
+
+LangGraph giải quyết vấn đề này bằng **Store**: key-value storage cho **long-term memory**, truy cập được từ nhiều thread.
+
+![Checkpointer (trong thread) vs Store (xuyên threads)](/images/blog/langgraph-store-long-term-memory.svg)
+
+## 1. Store gồm những gì?
+
+Store tổ chức dữ liệu qua 3 thành phần, tương tự filesystem:
+
+| Thành phần | Mô tả | Tương tự |
+| --- | --- | --- |
+| **Namespace** | Nhóm và phân loại dữ liệu | Directory |
+| **Key** | Định danh duy nhất của một item | Filename |
+| **Value** | Nội dung dữ liệu cần lưu | File content |
+
+```python
+namespace = ("user_123", "memories")
+key = "food_preference"
+value = {"food_preference": "I like pizza"}
+```
+
+### Ba thao tác với `InMemoryStore`
+
+```python
+import uuid
+from langgraph.store.memory import InMemoryStore
+
+store = InMemoryStore()
+
+user_id = "user_123"
+namespace = (user_id, "memories")
+key = str(uuid.uuid4())
+
+# put(): lưu hoặc cập nhật
+store.put(namespace, key, {"food_preference": "I like pizza"})
+
+# get(): lấy khi biết chính xác namespace và key
+memory = store.get(namespace, key)
+print(memory.value)
+
+# search(): lấy danh sách memories trong một namespace
+for m in store.search(namespace):
+    print(m.key, m.value)
+```
+
+## 2. Store vs Checkpointer
+
+| Tiêu chí | Checkpointer | Store |
+| --- | --- | --- |
+| Loại memory | Short-term | Long-term |
+| Phạm vi | Trong một thread | Xuyên nhiều thread |
+| Dữ liệu | Graph state, messages | Key-value tùy ý |
+| Định danh | `thread_id` | `namespace` + `key` |
+| Mục đích chính | Lịch sử hội thoại | Thông tin người dùng |
+
+Thread mới không có lịch sử của thread cũ, nhưng vẫn truy cập được cùng một Store theo `user_id`.
+
+## 3. Xây chatbot với Long-Term Memory
+
+Chatbot gồm hai node: `call_model` (đọc memory từ Store để cá nhân hóa) và `write_memory` (cập nhật memory sau mỗi lượt).
+
+<StepSlider>
+
+<Step>
+
+**Khai báo model và system prompt**
+
+```python
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, MessagesState, START, END
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.store.memory import InMemoryStore
+from langgraph.store.base import BaseStore
+from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.runnables.config import RunnableConfig
+
+model = ChatOpenAI(model="gpt-4o", temperature=0)
+
+MODEL_SYSTEM_MESSAGE = """
+You are a helpful assistant with memory.
+
+If you have memory for this user,
+use it to personalize your responses.
+
+Here is the memory:
+{memory}
+"""
+```
+
+</Step>
+
+<Step>
+
+**`call_model`: lấy memory từ Store**
+
+```python
+def call_model(state: MessagesState, config: RunnableConfig, store: BaseStore):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memory", user_id)
+
+    existing_memory = store.get(namespace, "user_memory")
+    if existing_memory:
+        memory = existing_memory.value.get("memory")
+    else:
+        memory = "No existing memory found."
+
+    system_msg = MODEL_SYSTEM_MESSAGE.format(memory=memory)
+    response = model.invoke([SystemMessage(content=system_msg)] + state["messages"])
+    return {"messages": response}
+```
+
+Node lấy `user_id` từ `config`, đọc memory theo `namespace` và `key`, rồi đưa vào system prompt.
+
+</Step>
+
+<Step>
+
+**`write_memory`: cập nhật memory bằng LLM**
+
+```python
+CREATE_MEMORY_INSTRUCTION = """
+You are collecting information about the user.
+
+CURRENT USER INFORMATION:
+{memory}
+
+INSTRUCTIONS:
+1. Review the chat history.
+2. Identify new information about the user.
+3. Merge new information with existing memory.
+4. Keep the most recent information when conflicts occur.
+5. Only include facts directly stated by the user.
+
+Update the user information based on the conversation.
+"""
+
+def write_memory(state: MessagesState, config: RunnableConfig, store: BaseStore):
+    user_id = config["configurable"]["user_id"]
+    namespace = ("memory", user_id)
+
+    existing_memory = store.get(namespace, "user_memory")
+    if existing_memory:
+        memory = existing_memory.value.get("memory")
+    else:
+        memory = "No existing memory found."
+
+    system_msg = CREATE_MEMORY_INSTRUCTION.format(memory=memory)
+    new_memory = model.invoke([SystemMessage(content=system_msg)] + state["messages"])
+
+    store.put(namespace, "user_memory", {"memory": new_memory.content})
+```
+
+`put()` với cùng `namespace` và `key` sẽ **ghi đè** item hiện tại thay vì tạo mới.
+
+</Step>
+
+<Step>
+
+**Build graph và gắn Checkpointer + Store**
+
+```python
+builder = StateGraph(MessagesState)
+builder.add_node("call_model", call_model)
+builder.add_node("write_memory", write_memory)
+
+builder.add_edge(START, "call_model")
+builder.add_edge("call_model", "write_memory")
+builder.add_edge("write_memory", END)
+
+across_thread_memory = InMemoryStore()
+within_thread_memory = MemorySaver()
+
+graph = builder.compile(
+    checkpointer=within_thread_memory,
+    store=across_thread_memory,
+)
+```
+
+`checkpointer` quản lý short-term memory, còn `store` quản lý long-term memory.
+
+</Step>
+
+</StepSlider>
+
+## 4. Kiểm tra Cross-Thread Memory
+
+**Thread 1** — user giới thiệu tên:
+
+```python
+config = {"configurable": {"thread_id": "thread_1", "user_id": "user_123"}}
+
+graph.invoke(
+    {"messages": [HumanMessage(content="Hi, my name is Lance")]},
+    config,
+)
+```
+
+Sau lượt này, `write_memory` lưu `name: Lance` vào Store.
+
+**Thread 2** — conversation mới, cùng `user_id`:
+
+```python
+config = {"configurable": {"thread_id": "thread_2", "user_id": "user_123"}}
+
+response = graph.invoke(
+    {"messages": [HumanMessage(content="Hi! Do you remember my name?")]},
+    config,
+)
+# "Your name is Lance!"
+```
+
+Dù là thread mới và không có message cũ, `call_model` vẫn đọc được memory từ Store nhờ cùng `user_id`.
+
+## 5. Lưu ý cho Production
+
+`InMemoryStore` mất dữ liệu khi process kết thúc — chỉ phù hợp để học và dev. Với production, dùng backend persistent như `PostgresStore`. Một số điều cần cân nhắc:
+
+- Tách `namespace` theo user hoặc tenant để tránh truy cập chéo dữ liệu
+- Không lưu toàn bộ conversation, chỉ lưu thông tin quan trọng
+- Thiết kế chiến lược cập nhật và xóa memory
+- Kiểm soát thông tin nhạy cảm trước khi lưu
+- Cân nhắc semantic search khi số lượng memories tăng
+
+## Takeaway
+
+- **Checkpointer** nhớ hội thoại trong một thread; **Store** nhớ thông tin xuyên nhiều thread
+- `put()` lưu hoặc cập nhật, `get()` lấy theo `namespace` + `key`, `search()` liệt kê memories trong một namespace
+- Kết hợp cả hai (`compile(checkpointer=..., store=...)`) để chatbot vừa nhớ ngữ cảnh từng thread vừa nhớ thông tin người dùng lâu dài
