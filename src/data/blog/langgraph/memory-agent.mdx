@@ -1,0 +1,215 @@
+---
+title: "Memory Agent (task_mAIstro)"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Memory"
+  - "Agents"
+  - "Trustcall"
+  - "Python"
+date: "2027-02-02"
+thumbnailText: "LangGraph Core"
+description: "Xây Memory Agent task_mAIstro với LangGraph và Trustcall: Agent tự quyết định lưu Profile, ToDo hay Instructions vào Long-term Memory."
+---
+
+Các chatbot ở bài trước cập nhật memory sau mỗi lượt chat. **Memory Agent** đi một bước xa hơn: Agent **tự quyết định** khi nào cần lưu, lưu loại memory nào và cập nhật memory cũ ra sao.
+
+Bài này xây `task_mAIstro` — một AI Agent quản lý ToDo List có Long-term Memory.
+
+![task_mAIstro: Agent tự quyết định cập nhật Long-term Memory](/images/blog/langgraph-memory-agent.svg)
+
+## 1. Ba loại Long-term Memory
+
+| Memory | Loại | Chức năng | Ví dụ |
+| --- | --- | --- | --- |
+| **User Profile** | Semantic | Thông tin người dùng | Tên, địa chỉ, công việc, sở thích |
+| **ToDo Collection** | Semantic | Danh sách công việc | Book swim lessons |
+| **Instructions** | Procedural | Quy tắc người dùng muốn Agent tuân theo | Khi tạo ToDo, đề xuất vendor địa phương |
+
+- **Semantic Memory**: ghi nhớ thông tin và kiến thức về người dùng
+- **Procedural Memory**: ghi nhớ **cách** Agent nên làm việc theo preference của người dùng
+
+## 2. Định nghĩa Schema cho từng Memory
+
+<StepSlider>
+
+<Step>
+
+**User Profile**
+
+```python
+class Profile(BaseModel):
+    name: Optional[str] = None
+    location: Optional[str] = None
+    job: Optional[str] = None
+    connections: list[str] = []
+    interests: list[str] = []
+```
+
+Khi user nói *"My name is Lance. I live in SF with my wife. I have a 1 year old daughter."*, Agent trích xuất `name`, `location` và `connections` (`["wife", "1 year old daughter"]`) bằng Trustcall.
+
+</Step>
+
+<Step>
+
+**ToDo Collection**
+
+```python
+class ToDo(BaseModel):
+    task: str
+    time_to_complete: Optional[int]
+    deadline: Optional[datetime]
+    solutions: list[str]
+    status: Literal["not started", "in progress", "done", "archived"]
+```
+
+User nói *"My wife asked me to book swim lessons for the baby"* → Agent tạo ToDo mới với `status = "not started"`. Sau đó user nói *"I need to get that done by end of November"* → Trustcall **patch** ToDo cũ thay vì tạo task mới.
+
+</Step>
+
+<Step>
+
+**Instructions (Procedural Memory)**
+
+User nói: *"When creating or updating ToDo items, include specific local businesses / vendors."*
+
+Agent hiểu đây là preference về cách xử lý ToDo và lưu riêng:
+
+```python
+namespace = ("instructions", user_id)
+```
+
+Ở lần tạo ToDo tiếp theo (ví dụ *"fix the jammed electric Yale lock"*), Agent đọc instructions và đề xuất thêm các nhà cung cấp dịch vụ địa phương.
+
+</Step>
+
+</StepSlider>
+
+## 3. Trustcall: insert hoặc patch
+
+```python
+todo_extractor = create_extractor(
+    model,
+    tools=[ToDo],
+    tool_choice="ToDo",
+    enable_inserts=True,
+)
+```
+
+| Trường hợp | Hành động |
+| --- | --- |
+| Chưa có memory | Insert document mới |
+| Đã có memory | Patch document hiện tại |
+
+Nhờ vậy ToDo `"Book swim lessons"` chỉ được cập nhật `deadline`, không sinh task trùng lặp.
+
+### `Spy`: theo dõi tool call của Trustcall
+
+`Spy` là listener ghi lại các tool call mà Trustcall thực hiện, để biết chính xác `ToDo` (insert) hay `PatchDoc` (patch) đã được gọi:
+
+```python
+class Spy:
+    def __init__(self):
+        self.called_tools = []
+
+    def __call__(self, run):
+        q = [run]
+        while q:
+            r = q.pop()
+            if r.child_runs:
+                q.extend(r.child_runs)
+            if r.run_type == "chat_model":
+                self.called_tools.append(
+                    r.outputs["generations"][0][0]["message"]["kwargs"]["tool_calls"]
+                )
+
+spy = Spy()
+todo_extractor = todo_extractor.with_listeners(on_end=spy)
+```
+
+Nhờ đó Agent có thể hiển thị nội dung thay đổi cho user.
+
+## 4. Graph và Routing
+
+```python
+builder = StateGraph(MessagesState)
+builder.add_node(task_mAIstro)
+builder.add_node(update_todos)
+builder.add_node(update_profile)
+builder.add_node(update_instructions)
+
+builder.add_edge(START, "task_mAIstro")
+builder.add_conditional_edges("task_mAIstro", route_message)
+builder.add_edge("update_todos", "task_mAIstro")
+builder.add_edge("update_profile", "task_mAIstro")
+builder.add_edge("update_instructions", "task_mAIstro")
+```
+
+`route_message` đọc `update_type` trong tool call để chọn node tiếp theo:
+
+```python
+if len(message.tool_calls) == 0:
+    return END
+
+tool_call = message.tool_calls[0]
+if tool_call["args"]["update_type"] == "user":
+    return "update_profile"
+elif tool_call["args"]["update_type"] == "todo":
+    return "update_todos"
+elif tool_call["args"]["update_type"] == "instructions":
+    return "update_instructions"
+```
+
+Luồng hoạt động:
+
+1. Agent nhận message và quyết định có cần update memory không
+2. Không cần → `END`
+3. Cần → gọi node tương ứng (`update_profile` / `update_todos` / `update_instructions`)
+4. Node cập nhật Store và trả `ToolMessage`
+5. Quay lại `task_mAIstro` để tiếp tục trả lời user
+
+## 5. Hai loại Storage
+
+```python
+across_thread_memory = InMemoryStore()
+within_thread_memory = MemorySaver()
+
+graph = builder.compile(
+    checkpointer=within_thread_memory,
+    store=across_thread_memory,
+)
+```
+
+| Thành phần | Phạm vi | Mục đích |
+| --- | --- | --- |
+| `MemorySaver` | Within-thread | Lưu conversation state |
+| `InMemoryStore` | Across-thread | Lưu profile, ToDo, instructions |
+
+```python
+config = {"configurable": {"thread_id": "2", "user_id": "Lance"}}
+```
+
+`thread_id` xác định conversation, còn `user_id` xác định người dùng. Với `thread_id` mới nhưng cùng `user_id`, Agent vẫn truy xuất được Profile, ToDo và Instructions của Lance.
+
+<Note>
+`InMemoryStore` chỉ giữ dữ liệu trong bộ nhớ runtime. Khi triển khai production, cần thay bằng persistent store (ví dụ PostgreSQL).
+</Note>
+
+## 6. Áp dụng vào chatbot thực tế
+
+Với một chatbot bán cây cảnh, bạn có thể áp dụng cùng kiến trúc:
+
+| Memory | Ví dụ |
+| --- | --- |
+| Customer Profile | Tên, khu vực giao hàng, sở thích cây |
+| Shopping Tasks | Cây cần mua, đơn hàng cần theo dõi |
+| Instructions | Thích cây dễ chăm sóc, ngân sách dưới 500k |
+
+Kiến trúc gợi ý: LangGraph điều phối Agent, Trustcall extract structured memory, PostgreSQL hoặc Supabase làm persistent store, Checkpointer lưu conversation theo thread, và `user_id` liên kết memory với từng khách hàng.
+
+## Takeaway
+
+- Memory Agent **tự quyết định** lưu gì thay vì cập nhật sau mỗi tin nhắn
+- Phân biệt **Semantic Memory** (Profile, ToDo) và **Procedural Memory** (Instructions)
+- Trustcall insert hoặc patch document, tránh tạo bản ghi trùng lặp; `Spy` giúp quan sát tool call
+- `route_message` điều hướng theo `update_type`; `thread_id` giữ conversation, `user_id` chia sẻ memory giữa các thread
