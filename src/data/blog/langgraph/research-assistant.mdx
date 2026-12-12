@@ -1,0 +1,166 @@
+---
+title: "Research Assistant (Multi-Agent)"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Multi-agent"
+  - "Sub-graphs"
+  - "Map-Reduce"
+  - "Human-in-the-Loop"
+  - "Python"
+date: "2027-01-29"
+thumbnailText: "LangGraph Core"
+description: "Xây dựng AI Research Assistant đa tác nhân trong LangGraph kết hợp Human-in-the-loop, Sub-graphs, Parallelization và Map-Reduce với Send()."
+---
+
+Bài tổng hợp này kết nối toàn bộ 4 kỹ thuật cốt lõi của LangGraph — **Human-in-the-loop**, **Sub-graphs**, **Parallelization** và **Map-Reduce (`Send()`)** — để xây một **AI Research Assistant đa tác nhân**.
+
+Quy trình gồm 3 giai đoạn: người dùng nhập chủ đề → AI tạo nhóm chuyên gia (Analysts) và chờ người dùng duyệt → các chuyên gia nghiên cứu song song → tổng hợp thành báo cáo hoàn chỉnh.
+
+![AI Research Assistant: 3 Giai đoạn và 3 Cấp độ Parallelization](/images/blog/langgraph-research-assistant.svg)
+
+## 1. Ba giai đoạn của Workflow
+
+<StepSlider>
+
+<Step>
+
+**Giai đoạn 1: Generate Analysts (Human-in-the-loop)**
+
+Dùng Structured Output để LLM tạo danh sách các Analyst (mỗi người một góc nhìn: Technical Architecture, Developer Experience, Business Perspective):
+
+```python
+from pydantic import BaseModel
+from typing import List
+
+class Analyst(BaseModel):
+    affiliation: str
+    name: str
+    role: str
+    description: str
+
+class Perspectives(BaseModel):
+    analysts: List[Analyst]
+
+structured_llm = llm.with_structured_output(Perspectives)
+```
+
+Graph dừng trước `human_feedback` để người dùng review hoặc yêu cầu chỉnh sửa:
+
+```python
+graph = builder.compile(
+    interrupt_before=["human_feedback"],
+    checkpointer=memory,
+)
+
+# Nếu muốn bổ sung Analyst
+graph.update_state(
+    thread,
+    {"human_analyst_feedback": "Add in someone from a startup"},
+    as_node="human_feedback",
+)
+graph.stream(None, thread, stream_mode="values")
+```
+
+Nếu có feedback thì tạo lại Analyst; nếu không thì chuyển sang giai đoạn phỏng vấn.
+
+</Step>
+
+<Step>
+
+**Giai đoạn 2: Conduct Interview (Sub-graph + Parallel Search)**
+
+Mỗi cuộc phỏng vấn giữa **Analyst** (đặt câu hỏi) và **Expert** (trả lời dựa trên tài liệu tìm được) là một Sub-graph độc lập với state riêng:
+
+```python
+import operator
+from typing import Annotated
+from langgraph.graph import MessagesState
+
+class InterviewState(MessagesState):
+    max_num_turns: int
+    context: Annotated[list, operator.add]
+    analyst: Analyst
+    interview: str
+    sections: list
+```
+
+Bên trong Sub-graph, sau `ask_question`, hai node `search_web` (Tavily) và `search_wikipedia` chạy **song song**, ghi kết quả vào `context` rồi chuyển cho `answer_question`:
+
+```python
+interview_builder.add_edge("ask_question", "search_web")
+interview_builder.add_edge("ask_question", "search_wikipedia")
+interview_builder.add_edge("search_web", "answer_question")
+interview_builder.add_edge("search_wikipedia", "answer_question")
+```
+
+Sau khi đủ số lượt trả lời, Sub-graph chạy `save_interview` → `write_section`.
+
+</Step>
+
+<Step>
+
+**Giai đoạn 3: Map-Reduce (`Send()`) & Finalize Report**
+
+Dùng `Send()` để chạy song song N Sub-graph `conduct_interview` — mỗi Analyst có state riêng nên không làm lẫn messages hay context:
+
+```python
+from langgraph.types import Send
+from langchain_core.messages import HumanMessage
+
+def initiate_all_interviews(state):
+    topic = state["topic"]
+    return [
+        Send(
+            "conduct_interview",
+            {
+                "analyst": analyst,
+                "messages": [
+                    HumanMessage(
+                        content=f"So you said you were writing an article on {topic}?"
+                    )
+                ],
+            },
+        )
+        for analyst in state["analysts"]
+    ]
+```
+
+Trong `ResearchGraphState`, field `sections: Annotated[list, operator.add]` gom toàn bộ section trả về từ các Interview. Cuối cùng, 3 node `write_introduction`, `write_report` và `write_conclusion` chạy song song rồi hội tụ tại `finalize_report`:
+
+```python
+builder.add_edge(
+    ["write_conclusion", "write_report", "write_introduction"],
+    "finalize_report",
+)
+```
+
+</Step>
+
+</StepSlider>
+
+## 2. Ba cấp độ Parallelization trong một hệ thống
+
+Điểm đáng chú ý nhất của kiến trúc này là **3 tầng chạy song song lồng nhau**:
+
+| Cấp độ | Vị trí | Cách hoạt động |
+| --- | --- | --- |
+| **Level 1 — Parallel Nodes** | Trong mỗi Interview | `search_web` và `search_wikipedia` chạy đồng thời |
+| **Level 2 — Parallel Sub-graphs** | Giữa các Analyst | Nhiều `conduct_interview` chạy song song qua `Send()` |
+| **Level 3 — Parallel Report Tasks** | Giai đoạn viết báo cáo | `write_introduction`, `write_report`, `write_conclusion` chạy song song |
+
+## 3. Tổng hợp kỹ thuật đã dùng
+
+| Kỹ thuật | Vai trò trong Research Assistant |
+| --- | --- |
+| Structured Output | Tạo danh sách `Analyst` đúng schema Pydantic |
+| Human-in-the-loop (`interrupt_before`) | Người dùng duyệt hoặc sửa danh sách Analyst trước khi nghiên cứu |
+| Sub-graph | Cô lập state và logic của từng cuộc phỏng vấn |
+| `Send()` + `operator.add` | Map-Reduce để chạy nhiều Interview song song và gom `sections` |
+| Fan-in (`add_edge([...], target)`) | Chờ đủ 3 phần báo cáo trước khi ghép `final_report` |
+
+## Takeaway
+
+- Xây hệ thống Multi-Agent hiệu quả không chỉ là tạo nhiều Agent, mà là tổ chức rõ ranh giới **State**, **Sub-graph** và **điểm kiểm soát của con người**
+- Kết hợp `Send()` + Reducer giúp mở rộng số lượng nhánh nghiên cứu linh hoạt theo runtime
+- Kiến trúc này áp dụng trực tiếp cho các bài toán nghiên cứu sản phẩm (Pricing, Competitors, Technical Architecture, Market Trends) hoặc hệ thống báo cáo tự động
