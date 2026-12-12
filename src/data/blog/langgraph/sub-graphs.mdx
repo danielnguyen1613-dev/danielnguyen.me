@@ -1,0 +1,132 @@
+---
+title: "Sub-graphs"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Sub-graphs"
+  - "Multi-agent"
+  - "State"
+  - "Python"
+date: "2027-01-27"
+thumbnailText: "LangGraph Core"
+description: "Chia nhỏ hệ thống Multi-Agent trong LangGraph bằng Sub-graphs: state riêng, giao tiếp qua overlapping keys và output_schema."
+---
+
+**Sub-graph** cho phép chia một graph lớn thành nhiều graph con độc lập, mỗi graph có State, nodes và logic riêng nhưng vẫn phối hợp trong một **Parent Graph**. Đây là nền tảng để tổ chức các hệ thống **Multi-Agent**.
+
+Ví dụ với hệ thống phân tích logs gồm 2 tác vụ chạy song song sau khi làm sạch dữ liệu (`clean_logs`):
+
+1. **Failure Analysis** — Lọc logs lỗi và tổng hợp thành `fa_summary`
+2. **Question Summarization** — Tổng hợp câu hỏi và tạo `report` gửi Slack
+
+![Parent Graph và Sub-graphs giao tiếp qua Overlapping Keys](/images/blog/langgraph-subgraphs-architecture.svg)
+
+## 1. Mỗi Sub-graph có State riêng
+
+Mỗi sub-graph chỉ khai báo những keys nó cần xử lý nội bộ:
+
+```python
+from operator import add
+from typing import Annotated, List
+from typing_extensions import TypedDict
+
+# Parent Graph State
+class EntryGraphState(TypedDict):
+    raw_logs: List[Log]
+    cleaned_logs: List[Log]
+    fa_summary: str
+    report: str
+    processed_logs: Annotated[List[str], add]
+
+# Sub-graph 1: Failure Analysis
+class FailureAnalysisState(TypedDict):
+    cleaned_logs: List[Log]
+    failures: List[Log]
+    fa_summary: str
+    processed_logs: List[str]
+
+# Sub-graph 2: Question Summarization
+class QuestionSummarizationState(TypedDict):
+    cleaned_logs: List[Log]
+    qs_summary: str
+    report: str
+    processed_logs: List[str]
+```
+
+## 2. Giao tiếp qua Overlapping Keys
+
+Parent Graph và Sub-graph trao đổi dữ liệu thông qua **các keys trùng tên** giữa State của chúng:
+
+- `cleaned_logs`: Parent truyền vào cả hai sub-graph làm input
+- `fa_summary`: Failure Analysis trả về cho Parent
+- `report`: Question Summarization trả về cho Parent
+- `processed_logs`: cả hai sub-graph cùng trả về, nên Parent gắn reducer `operator.add` để gộp lại
+
+## 3. Dùng `output_schema` để tránh xung đột không cần thiết
+
+Nếu không khai báo `output_schema`, sub-graph sẽ trả về toàn bộ state của nó — bao gồm cả `cleaned_logs`. Khi hai sub-graph chạy song song và cùng trả lại `cleaned_logs`, Parent Graph sẽ báo lỗi xung đột (trừ khi bạn phải thêm reducer thừa cho `cleaned_logs`).
+
+Giải pháp sạch hơn là chỉ định rõ `output_schema`:
+
+```python
+class FailureAnalysisOutputState(TypedDict):
+    fa_summary: str
+    processed_logs: List[str]
+
+fa_builder = StateGraph(
+    state_schema=FailureAnalysisState,
+    output_schema=FailureAnalysisOutputState,
+)
+```
+
+| Key | Dùng nội bộ sub-graph | Trả về Parent |
+| --- | --- | --- |
+| `cleaned_logs` | Có | Không |
+| `failures` | Có | Không |
+| `fa_summary` | Có | Có |
+| `processed_logs` | Có | Có |
+
+## 4. Đăng ký Sub-graph làm Node của Parent Graph
+
+Thay vì truyền function vào `add_node()`, bạn truyền trực tiếp **graph đã compile**:
+
+```python
+from langgraph.graph import StateGraph, START, END
+
+entry_builder = StateGraph(EntryGraphState)
+entry_builder.add_node("clean_logs", clean_logs)
+entry_builder.add_node("failure_analysis", fa_builder.compile())
+entry_builder.add_node("question_summarization", qs_builder.compile())
+
+entry_builder.add_edge(START, "clean_logs")
+entry_builder.add_edge("clean_logs", "failure_analysis")
+entry_builder.add_edge("clean_logs", "question_summarization")
+entry_builder.add_edge("failure_analysis", END)
+entry_builder.add_edge("question_summarization", END)
+
+graph = entry_builder.compile()
+graph.invoke({"raw_logs": raw_logs})
+```
+
+Khi chạy: `clean_logs` tạo `cleaned_logs`, sau đó `failure_analysis` và `question_summarization` chạy song song rồi trả các keys trong `output_schema` về Parent Graph.
+
+## 5. Áp dụng cho Multi-Agent System
+
+Với một AI Research Assistant, mỗi Agent có thể là một sub-graph độc lập với tools và state riêng:
+
+```text
+Research Assistant (Parent Graph)
+  - Planner Agent (Sub-graph): Analyze request -> Create research plan
+  - Web Research Agent (Sub-graph): Search web -> Read docs -> Summarize
+  - Data Analysis Agent (Sub-graph): Analyze data -> Generate insights
+  - Report Agent (Sub-graph): Combine findings -> Generate report
+```
+
+Parent Graph chỉ cần quan tâm tới input/output của từng Agent, không cần biết chi tiết nội bộ bên trong.
+
+## Takeaway
+
+- **Sub-graph** là một graph hoàn chỉnh được dùng như một node bên trong Parent Graph (`add_node("name", sub_builder.compile())`)
+- Parent và Sub-graph giao tiếp qua **overlapping keys** (các keys trùng tên trong State)
+- Dùng `output_schema` để chỉ publish các keys cần thiết ra Parent, tránh xung đột khi chạy song song
+- Khi nhiều sub-graph chạy song song và cùng ghi vào một key (như `processed_logs`), Parent cần gắn **reducer** (ví dụ `operator.add`)

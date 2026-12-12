@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" width="820" height="290">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="820" height="290" rx="12" fill="#222222" />
+
+  <text x="410" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Parent Graph và Sub-graphs giao tiếp qua Overlapping Keys
+  </text>
+
+  <!-- clean_logs -->
+  <rect x="28" y="114" width="140" height="62" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="98" y="140" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">clean_logs</text>
+  <text x="98" y="160" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">→ cleaned_logs</text>
+
+  <!-- Sub-graph 1: Failure Analysis -->
+  <rect x="236" y="56" width="320" height="84" rx="10" fill="#282828" stroke="#e96a45" stroke-width="1.5" stroke-dasharray="5,3" />
+  <text x="396" y="78" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">Failure Analysis (Sub-graph)</text>
+  <text x="396" y="100" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">get_failures → generate_summary</text>
+  <text x="396" y="122" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Output: fa_summary, processed_logs</text>
+
+  <!-- Sub-graph 2: Question Summarization -->
+  <rect x="236" y="160" width="320" height="84" rx="10" fill="#282828" stroke="#e96a45" stroke-width="1.5" stroke-dasharray="5,3" />
+  <text x="396" y="182" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600">Question Summarization (Sub-graph)</text>
+  <text x="396" y="204" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">generate_summary → send_to_slack</text>
+  <text x="396" y="226" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Output: report, processed_logs</text>
+
+  <!-- Parent Output / END -->
+  <rect x="620" y="108" width="172" height="76" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="706" y="134" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Parent State (END)</text>
+  <text x="706" y="154" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">fa_summary, report</text>
+  <text x="706" y="170" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">processed_logs (reducer: add)</text>
+
+  <!-- Arrows -->
+  <path d="M 168 134 L 229 98" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 168 156 L 229 200" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 556 98 L 613 134" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <path d="M 556 200 L 613 158" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="410" y="272" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Hai sub-graph chạy song song sau clean_logs, dùng output_schema để chỉ trả về các keys cần thiết.
+  </text>
+</svg>
