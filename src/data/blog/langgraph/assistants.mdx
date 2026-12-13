@@ -1,0 +1,237 @@
+---
+title: "Managing Multiple Assistants"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Assistants"
+  - "LangGraph SDK"
+  - "Configuration"
+  - "Python"
+date: "2027-02-06"
+thumbnailText: "LangGraph Core"
+description: "Tạo nhiều Assistant từ cùng một Graph đã deploy bằng configuration, quản lý version và dùng chúng với Threads và Runs."
+---
+
+**Assistants** cho phép tạo nhiều phiên bản cấu hình khác nhau từ cùng một Graph đã deploy. Thay vì xây nhiều Agent với logic riêng, bạn dùng chung một Graph và tùy chỉnh instructions, configuration, user context và các tham số nghiệp vụ.
+
+Trong bài, từ một graph `task_maistro` ta tạo hai Assistant: **Personal** (việc cá nhân) và **Work** (việc công ty).
+
+![Nhiều Assistant dùng chung một Graph](/images/blog/langgraph-assistants-one-graph.svg)
+
+## 1. Assistant hoạt động thế nào
+
+> **Graph** định nghĩa khả năng và workflow. **Assistant** định nghĩa cách một Graph cụ thể hoạt động thông qua configuration.
+
+```python
+personal_assistant = await client.assistants.create(
+    "task_maistro",
+    config={"configurable": {"todo_category": "personal"}},
+)
+```
+
+- `task_maistro`: tên Graph đã deploy
+- `config`: configuration truyền vào Graph
+- `todo_category`: phân loại công việc
+
+## 2. Cấp configuration cho Graph
+
+Graph chỉ nhận được các giá trị đã khai báo trong `configuration.py`:
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Configuration:
+    user_id: str = "default"
+    todo_category: str = "general"
+    task_maistro_role: str = ""
+```
+
+Trong Node, đọc configuration từ `config`:
+
+```python
+from langchain_core.runnables import RunnableConfig
+
+async def some_node(state, config: RunnableConfig):
+    configurable = config.get("configurable", {})
+    user_id = configurable.get("user_id")
+    todo_category = configurable.get("todo_category")
+    task_maistro_role = configurable.get("task_maistro_role")
+    # Business logic
+```
+
+Nhờ vậy cùng một Node xử lý nghiệp vụ khác nhau tùy configuration.
+
+## 3. Tạo hai Assistant
+
+<StepSlider>
+
+<Step>
+
+**Personal Assistant**
+
+Tạo Assistant:
+
+```python
+personal_assistant = await client.assistants.create(
+    "task_maistro",
+    config={"configurable": {"todo_category": "personal"}},
+)
+```
+
+Sau đó cập nhật configuration và instructions:
+
+```python
+configurations = {
+    "todo_category": "personal",
+    "user_id": "lance",
+    "task_maistro_role": task_maistro_role,
+}
+
+personal_assistant = await client.assistants.update(
+    personal_assistant["assistant_id"],
+    config={"configurable": configurations},
+)
+```
+
+Instructions của Personal Assistant:
+
+- Quản lý personal tasks
+- Nhóm ToDo theo deadline: overdue, today, this week, future
+- Nhắc người dùng bổ sung deadline
+- Ưu tiên công việc theo mức độ quan trọng
+
+Instructions thay đổi hành vi Agent mà không cần sửa Graph.
+
+</Step>
+
+<Step>
+
+**Work Assistant**
+
+```python
+work_assistant = await client.assistants.create(
+    "task_maistro",
+    config={
+        "configurable": {
+            "todo_category": "work",
+            "user_id": "lance",
+            "task_maistro_role": task_maistro_role,
+        }
+    },
+)
+```
+
+Instructions của Work Assistant:
+
+- Quản lý công việc công ty
+- Ưu tiên deadline và dependencies
+- Đề xuất timeframe phù hợp
+- Hỗ trợ theo dõi tiến độ
+
+Ví dụ timeframe Agent có thể đề xuất:
+
+| Loại công việc | Thời gian dự kiến |
+| --- | --- |
+| Developer Relations features | 1 ngày |
+| Course lesson reviews | 2 ngày |
+| Documentation sprints | 3 ngày |
+
+Cùng một Graph nhưng phản hồi khác nhau vì instructions khác nhau.
+
+</Step>
+
+</StepSlider>
+
+## 4. Quản lý Assistant
+
+SDK cung cấp các API cho toàn bộ vòng đời Assistant:
+
+```python
+# Search
+assistants = await client.assistants.search()
+for assistant in assistants:
+    print({
+        "assistant_id": assistant["assistant_id"],
+        "version": assistant["version"],
+        "config": assistant["config"],
+    })
+
+# Update
+await client.assistants.update(assistant_id, config={"configurable": configurations})
+
+# Delete
+await client.assistants.delete(assistant_id)
+```
+
+**Versioning:** mỗi lần update, LangGraph có thể tạo version mới, giúp bạn thử nhiều instructions khác nhau mà vẫn quản lý được các phiên bản cấu hình.
+
+| Khái niệm | Ý nghĩa |
+| --- | --- |
+| Graph | Định nghĩa workflow và logic |
+| Assistant | Một cấu hình cụ thể của Graph |
+| Assistant ID | Định danh Assistant |
+| Version | Phiên bản cấu hình của Assistant |
+
+## 5. Dùng Assistant với Threads và Runs
+
+Thay vì truyền tên graph, bạn truyền **assistant ID** khi tạo run:
+
+```python
+thread = await client.threads.create()
+
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    work_assistant_id,
+    input={"messages": [HumanMessage(content="Create a ToDo: Update audioUX")]},
+    stream_mode="values",
+):
+    if chunk.event == "values":
+        state = chunk.data
+```
+
+| Thành phần | Vai trò |
+| --- | --- |
+| Assistant ID | Chọn Agent configuration muốn dùng |
+| Thread ID | Xác định conversation |
+| Run | Thực thi Graph trên Thread |
+
+Luồng: Create Thread → Select Assistant ID → Create Run → Execute Graph và stream kết quả.
+
+## 6. Assistant lưu ở đâu
+
+Assistants được lưu trong **PostgreSQL của LangGraph deployment**, nên:
+
+- Không chỉ tồn tại trong Python variable
+- Có thể search lại sau khi tạo
+- Quản lý được qua SDK
+- Dùng lại trong nhiều Runs
+
+<Note>
+Assistant configuration không phải conversation memory. Trạng thái hội thoại nằm ở Thread và checkpoint, là cơ chế khác.
+</Note>
+
+## 7. Use cases
+
+| Assistant | Configuration / Behavior |
+| --- | --- |
+| Personal Assistant | Quản lý công việc cá nhân |
+| Work Assistant | Quản lý công việc công ty |
+| Customer Support | Hỗ trợ khách hàng |
+| Coding Assistant | Hỗ trợ lập trình |
+| Research Assistant | Nghiên cứu và tổng hợp thông tin |
+
+Ví dụ chatbot cho một cửa hàng cây cảnh có thể gồm Shopping Assistant (tư vấn mua cây), Plant Care Assistant (hướng dẫn chăm sóc) và Admin Assistant (quản lý cửa hàng). Cả ba có thể dùng chung một Graph nếu workflow phù hợp, chỉ khác instructions và configuration.
+
+## Takeaway
+
+1. **Graph defines workflow:** Nodes, Edges và business logic.
+2. **Assistant defines behavior:** tùy chỉnh Graph qua configuration và instructions.
+3. **Multiple Assistants, one Graph:** không cần nhiều Graph cho các use case tương tự.
+4. **Versioning:** thử nghiệm và quản lý nhiều phiên bản cấu hình.
+5. **Thread + Run:** Thread giữ conversation state, Run thực thi Graph bằng một Assistant cụ thể.
+6. **PostgreSQL persistence:** Assistant được lưu trong deployment để tái sử dụng.
+
+Assistants tách phần workflow logic khỏi phần cấu hình hành vi, rất hữu ích khi hệ thống có nhiều vai trò Agent nhưng muốn tái sử dụng cùng một Graph.
+
+Tài liệu tham khảo: [LangGraph Cloud announcement](https://blog.langchain.com/langgraph-cloud/).
