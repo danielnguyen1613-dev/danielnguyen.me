@@ -1,0 +1,149 @@
+---
+title: "Self-hosted Deployment"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Deployment"
+  - "Docker"
+  - "LangGraph Server"
+  - "Python"
+date: "2027-02-03"
+thumbnailText: "LangGraph Core"
+description: "Deploy ứng dụng LangGraph lên môi trường self-hosted bằng langgraph build, Docker Compose, Redis và PostgreSQL."
+---
+
+Để đưa ứng dụng LangGraph từ notebook lên môi trường chạy liên tục và nhận request qua API, bạn đóng gói toàn bộ ứng dụng thành **Docker Image** rồi chạy nó qua **LangGraph Server**. Bài này deploy ứng dụng `task_maistro` bằng Docker theo hướng self-hosted.
+
+![Self-hosted LangGraph Deployment với Docker Compose](/images/blog/langgraph-deployment-architecture.svg)
+
+## 1. Kiến trúc Deployment
+
+Hệ thống gồm 3 service:
+
+| Service | Vai trò |
+| --- | --- |
+| `langgraph-api` | Chạy ứng dụng LangGraph và cung cấp API |
+| `langgraph-redis` | Message queue và giao tiếp giữa các thành phần |
+| `langgraph-postgres` | Lưu persistence, threads và checkpoints |
+
+Hiểu đơn giản: LangGraph API thực thi Agent/Graph, Redis điều phối công việc, PostgreSQL lưu trạng thái lâu dài.
+
+## 2. Cấu trúc project
+
+```text
+deployment/
+├── langgraph.json
+├── task_maistro.py
+├── requirements.txt
+├── .env
+└── docker-compose.yml
+```
+
+| File | Chức năng |
+| --- | --- |
+| `langgraph.json` | Khai báo cấu hình để LangGraph CLI biết graph cần load |
+| `task_maistro.py` | Định nghĩa Graph/Agent |
+| `requirements.txt` | Python dependencies |
+| `.env` | Biến môi trường, API keys |
+| `docker-compose.yml` | Khai báo các Docker services |
+
+## 3. Quy trình Deploy
+
+<StepSlider>
+
+<Step>
+
+**Build Docker Image**
+
+```bash
+cd module-6/deployment
+langgraph build -t my-image
+```
+
+Lệnh này đọc `langgraph.json`, xác định graph cần deploy, cài dependencies từ `requirements.txt` và đóng gói ứng dụng thành Docker Image.
+
+- **Docker Image:** bản đóng gói gồm application, dependencies và runtime
+- **Docker Container:** một instance đang chạy từ image
+
+</Step>
+
+<Step>
+
+**Chuẩn bị Redis và PostgreSQL**
+
+Có hai cách:
+
+**Cách A: dùng Redis và PostgreSQL có sẵn** — bạn tự cung cấp URI kết nối:
+
+```bash
+docker run \
+    --env-file .env \
+    -p 8123:8000 \
+    -e REDIS_URI="foo" \
+    -e DATABASE_URI="bar" \
+    -e LANGSMITH_API_KEY="baz" \
+    my-image
+```
+
+**Cách B: dùng Docker Compose** — không cần tự setup, Compose sẽ tạo cả 3 container (`langgraph-redis`, `langgraph-postgres`, `langgraph-api`).
+
+</Step>
+
+<Step>
+
+**Khởi chạy với Docker Compose**
+
+```bash
+cd module-6/deployment
+docker compose up
+```
+
+Các biến môi trường cần có:
+
+```text
+IMAGE_NAME=my-image
+LANGSMITH_API_KEY=...
+OPENAI_API_KEY=...
+```
+
+</Step>
+
+</StepSlider>
+
+## 4. Luồng hoạt động sau khi deploy
+
+1. **Frontend / Client** gửi request tới LangGraph API Server
+2. **API Server** nhận request và quản lý execution
+3. **`task_maistro` Graph** thực thi nodes, tools, LLM
+4. **Redis** làm queue và điều phối
+5. **PostgreSQL** lưu persistence
+
+Frontend không cần import `task_maistro.py` hay chạy graph trực tiếp — chỉ cần gọi LangGraph Server qua API.
+
+## 5. Khái niệm cần nhớ
+
+| Khái niệm | Ý nghĩa |
+| --- | --- |
+| LangGraph CLI | Công cụ build và quản lý deployment |
+| LangGraph Server | Runtime cung cấp API để chạy Graph |
+| Docker Image | Đóng gói ứng dụng |
+| Docker Container | Instance đang chạy |
+| Redis | Hỗ trợ điều phối execution |
+| PostgreSQL | Persistence và checkpoint storage |
+| Docker Compose | Quản lý nhiều container cùng lúc |
+
+## 6. Hai cách tích hợp vào ứng dụng
+
+Khi xây chatbot với FastAPI hoặc Next.js, có hai hướng triển khai:
+
+- **Tự quản lý:** FastAPI gọi trực tiếp LangGraph trong Python
+- **Tách biệt:** deploy LangGraph Server riêng, FastAPI hoặc Next.js gọi LangGraph API
+
+Cách thứ hai tách tầng API nghiệp vụ khỏi tầng thực thi Agent, thuận tiện khi cần scale Agent độc lập — đặc biệt khi chuyển từ prototype sang production.
+
+## Takeaway
+
+- Bạn không deploy riêng một file Python hay một graph; bạn đóng gói cả LangGraph application cùng dependencies thành Docker Image rồi chạy qua LangGraph Server
+- `langgraph build` tạo image; `docker compose up` chạy cùng lúc API, Redis và PostgreSQL
+- Redis hỗ trợ điều phối execution, PostgreSQL lưu threads và checkpoints
+- Client gọi Agent qua LangGraph API thay vì import graph trực tiếp

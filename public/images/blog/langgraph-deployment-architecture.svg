@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" width="840" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="300" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Self-hosted LangGraph Deployment với Docker Compose
+  </text>
+
+  <!-- Client -->
+  <rect x="24" y="116" width="130" height="64" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="89" y="142" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Frontend / Client</text>
+  <text x="89" y="162" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">localhost:8123</text>
+
+  <!-- Docker Compose boundary -->
+  <rect x="200" y="54" width="616" height="214" rx="12" fill="#282828" stroke="#525252" stroke-width="1.2" stroke-dasharray="5,4" />
+  <text x="508" y="76" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">Docker Compose</text>
+
+  <!-- langgraph-api -->
+  <rect x="226" y="108" width="200" height="120" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+  <text x="326" y="134" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">langgraph-api</text>
+  <text x="326" y="156" text-anchor="middle" fill="#d1d5db" font-family="Inter, system-ui, sans-serif" font-size="11">LangGraph Server</text>
+  <rect x="246" y="168" width="160" height="40" rx="8" fill="#282828" stroke="#404040" stroke-width="1" />
+  <text x="326" y="192" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="11">task_maistro Graph</text>
+
+  <!-- redis -->
+  <rect x="500" y="92" width="290" height="68" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="645" y="118" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">langgraph-redis</text>
+  <text x="645" y="138" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Message queue và điều phối execution</text>
+
+  <!-- postgres -->
+  <rect x="500" y="180" width="290" height="68" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="645" y="206" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">langgraph-postgres</text>
+  <text x="645" y="226" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Threads, checkpoints, persistence</text>
+
+  <!-- Arrows -->
+  <line x1="154" y1="148" x2="219" y2="148" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="187" y="140" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">API</text>
+  <path d="M 426 134 L 493 126" fill="none" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+  <path d="M 426 190 L 493 212" fill="none" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+
+  <text x="420" y="288" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Frontend chỉ gọi LangGraph API, không import task_maistro.py trực tiếp.
+  </text>
+</svg>
