@@ -1,0 +1,386 @@
+---
+title: "Connecting to a LangGraph Platform Deployment"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "LangGraph SDK"
+  - "Deployment"
+  - "Streaming"
+  - "Python"
+date: "2027-02-04"
+thumbnailText: "LangGraph Core"
+description: "Kết nối và quản lý Agent đã deploy qua LangGraph SDK: Runs, Threads, fork conversation, chỉnh sửa state và Store."
+---
+
+Deploy xong `task_maistro` mới là một nửa chặng đường. Ứng dụng bên ngoài còn cần cách để **khởi chạy Agent, quản lý hội thoại, nhận streaming và truy cập memory**. LangGraph Server cung cấp sẵn các API endpoints cho việc này, và **LangGraph SDK** là cách tiện nhất để gọi chúng.
+
+![Run, Thread và Store trong LangGraph Platform](/images/blog/langgraph-platform-run-thread-store.svg)
+
+## 1. Deployment đang chạy
+
+Sau khi chạy `docker compose up` ở `module-6/deployment`, bạn truy cập được:
+
+| Thành phần | URL |
+| --- | --- |
+| API | `http://localhost:8123` |
+| API Docs | `http://localhost:8123/docs` |
+| LangGraph Studio | `https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:8123` |
+
+Deployment gồm 3 containers: **LangGraph API** (port 8123, graph `task_maistro`), **Redis** (queue và streaming updates), **PostgreSQL** (runs, checkpoints, store).
+
+## 2. Hai cách kết nối
+
+### LangGraph SDK
+
+```bash
+pip install -U langgraph_sdk
+```
+
+```python
+from langgraph_sdk import get_client
+
+url = "http://localhost:8123"
+client = get_client(url=url)
+```
+
+`client` cung cấp ba nhóm interface chính:
+
+- `client.runs`: quản lý executions
+- `client.threads`: quản lý conversations
+- `client.store`: quản lý long-term memory
+
+### RemoteGraph
+
+```python
+from langgraph.pregel.remote import RemoteGraph
+
+remote_graph = RemoteGraph("task_maistro", url="http://localhost:8123")
+```
+
+| LangGraph SDK | RemoteGraph |
+| --- | --- |
+| Làm việc với API resources | Làm việc với graph abstraction |
+| Quản lý Runs, Threads, Store | Gọi graph từ xa |
+| Phù hợp quản lý deployment | Phù hợp tích hợp remote graph vào workflow |
+
+Hiểu đơn giản: SDK cho quyền truy cập API resources, còn `RemoteGraph` cho phép dùng graph từ xa như một graph LangGraph thông thường. Bài này tập trung vào SDK.
+
+## 3. Runs: một lần thực thi Agent
+
+Mỗi request tạo ra một **Run** với `run_id` riêng. Run và kết quả được lưu vào PostgreSQL, nên client có thể kiểm tra trạng thái, lấy kết quả và xem lịch sử.
+
+```python
+from langchain_core.messages import HumanMessage
+
+config = {"configurable": {"user_id": "Test"}}
+
+thread = await client.threads.create()
+run = await client.runs.create(
+    thread["thread_id"],
+    "task_maistro",
+    input={"messages": [HumanMessage(content="Add a ToDo to book travel to Hong Kong")]},
+    config=config,
+)
+```
+
+Có hai ID cần phân biệt:
+
+- `thread_id`: xác định conversation
+- `run_id`: xác định một lần thực thi graph
+
+Một thread chứa nhiều runs, tương ứng nhiều lượt tương tác.
+
+### Background runs
+
+<StepSlider>
+
+<Step>
+
+**Fire and forget**
+
+Khởi chạy Agent ở background và không chờ kết quả:
+
+```python
+run = await client.runs.create(
+    thread["thread_id"],
+    "task_maistro",
+    input={"messages": [HumanMessage(content="Add a ToDo")]},
+    config=config,
+)
+```
+
+Client nhận thông tin run rồi làm việc khác.
+
+</Step>
+
+<Step>
+
+**Waiting on a reply**
+
+Muốn chờ Agent xong, dùng `join()`:
+
+```python
+await client.runs.join(thread["thread_id"], run["run_id"])
+
+result = await client.runs.get(thread["thread_id"], run["run_id"])
+print(result)
+```
+
+Khi hoàn thành, status là `success`. Cách này hợp với Agent chạy lâu như Research Agent hoặc workflow gọi nhiều tools.
+
+</Step>
+
+</StepSlider>
+
+### Streaming runs
+
+Với chatbot, chờ toàn bộ kết quả rồi mới trả về là trải nghiệm kém. Streaming cho phép client nhận kết quả ngay trong lúc Agent chạy.
+
+Luồng xử lý: Client tạo streaming request → HTTP Worker subscribe run updates → Queue Worker thực thi graph và publish updates qua Redis → HTTP Worker chuyển updates về Client.
+
+```python
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    "task_maistro",
+    input={"messages": [HumanMessage(content="What ToDo should I focus on first?")]},
+    config=config,
+    stream_mode="messages-tuple",
+):
+    if chunk.event == "messages":
+        print(
+            "".join(item["content"] for item in chunk.data if "content" in item),
+            end="",
+            flush=True,
+        )
+```
+
+- `runs.stream()` khởi chạy graph và nhận các events
+- `stream_mode="messages-tuple"` stream từng message/token
+- `chunk.event` cho biết loại event
+- `chunk.data` chứa dữ liệu message được stream
+
+Use case: giao diện chatbot hiển thị từng token ngay khi LLM sinh ra.
+
+## 4. Threads: quản lý conversation
+
+Run là một lần thực thi, còn **Thread** là cả cuộc hội thoại nhiều lượt. Mỗi thread lưu các checkpoints của graph trong PostgreSQL, nên Agent giữ được context mà client không phải gửi lại toàn bộ lịch sử.
+
+### Kiểm tra state của thread
+
+```python
+from langchain_core.messages import convert_to_messages
+
+thread_state = await client.threads.get_state(thread["thread_id"])
+
+for message in convert_to_messages(thread_state["values"]["messages"]):
+    message.pretty_print()
+```
+
+`thread_state["values"]` là state hiện tại của graph, ở đây ta lấy `messages` để đọc lịch sử.
+
+### Copy thread: fork conversation
+
+```python
+copied_thread = await client.threads.copy(thread["thread_id"])
+```
+
+Thread mới kế thừa lịch sử từ thread gốc nhưng chạy độc lập. Giống Git branch: thread gốc là nhánh chính, thread copy là nhánh mới, thay đổi ở nhánh mới không ảnh hưởng nhánh gốc. Use case: cho người dùng thử nhiều hướng xử lý trên cùng một conversation.
+
+### Human-in-the-loop và chỉnh sửa state
+
+Bạn có thể lấy lịch sử checkpoints, sửa state rồi chạy tiếp từ checkpoint đó.
+
+<StepSlider>
+
+<Step>
+
+**Lấy lịch sử và chọn checkpoint**
+
+```python
+states = await client.threads.get_history(thread["thread_id"])
+to_fork = states[-2]
+
+to_fork["values"]
+to_fork["checkpoint_id"]
+```
+
+</Step>
+
+<Step>
+
+**Tạo input với ID trùng message cũ**
+
+```python
+forked_input = {
+    "messages": HumanMessage(
+        content="Give me a summary of all ToDos",
+        id=to_fork["values"]["messages"][0]["id"],
+    )
+}
+```
+
+Reducer của `messages` hoạt động như sau:
+
+- Không có ID: **append** message mới
+- ID trùng message hiện có: **overwrite** message đó
+
+</Step>
+
+<Step>
+
+**Cập nhật state tại checkpoint**
+
+```python
+forked_config = await client.threads.update_state(
+    thread["thread_id"],
+    forked_input,
+    checkpoint_id=to_fork["checkpoint_id"],
+)
+```
+
+</Step>
+
+<Step>
+
+**Chạy tiếp từ checkpoint mới**
+
+```python
+async for chunk in client.runs.stream(
+    thread["thread_id"],
+    "task_maistro",
+    input=None,
+    config=config,
+    checkpoint_id=forked_config["checkpoint_id"],
+    stream_mode="messages-tuple",
+):
+    if chunk.event == "messages":
+        print(chunk.data)
+```
+
+`input=None` nghĩa là tiếp tục từ state đã cập nhật thay vì bắt đầu lượt mới với input mới. Đây là cơ chế nền tảng của Human-in-the-loop: con người can thiệp, chỉnh sửa rồi cho workflow chạy tiếp.
+
+</Step>
+
+</StepSlider>
+
+<Note>
+Cơ chế này giống Time Travel và Editing State ở các bài trước, chỉ khác là bạn gọi qua SDK thay vì gọi trực tiếp graph.
+</Note>
+
+## 5. Store: long-term memory xuyên threads
+
+Ở Module 5 ta đã dùng LangGraph Store để lưu thông tin xuyên nhiều threads. Trong deployment, `task_maistro` lưu ToDos theo `user_id`, và dữ liệu nằm ở PostgreSQL thay vì `InMemoryStore`.
+
+### Namespace
+
+```python
+("todo", "general", "Test")
+```
+
+| Phần | Ý nghĩa |
+| --- | --- |
+| `todo` | Nhóm dữ liệu |
+| `general` | Category |
+| `Test` | User ID |
+
+Nhờ namespace, mỗi người dùng có vùng memory riêng. Namespace chỉ phân loại và tổ chức dữ liệu, không phải nội dung memory.
+
+### Thao tác với Store qua SDK
+
+<StepSlider>
+
+<Step>
+
+**Search items**
+
+```python
+items = await client.store.search_items(
+    ("todo", "general", "Test"),
+    limit=5,
+    offset=0,
+)
+print(items["items"])
+```
+
+- `namespace`: vùng dữ liệu cần tìm
+- `limit`: số records tối đa
+- `offset`: vị trí bắt đầu lấy dữ liệu
+
+</Step>
+
+<Step>
+
+**Add items**
+
+Ngoài việc ghi từ bên trong graph, bạn có thể thêm dữ liệu trực tiếp qua SDK:
+
+```python
+from uuid import uuid4
+
+await client.store.put_item(
+    ("testing", "Test"),
+    key=str(uuid4()),
+    value={"todo": "Test SDK put_item"},
+)
+```
+
+- `namespace`: vùng lưu trữ
+- `key`: ID duy nhất của item
+- `value`: nội dung cần lưu
+
+</Step>
+
+<Step>
+
+**Delete items**
+
+```python
+await client.store.delete_item(
+    ("testing", "Test"),
+    key="3de441ba-8c79-4beb-8f52-00e4dcba68d4",
+)
+```
+
+Sau khi xóa, gọi lại `search_items()` để kiểm tra.
+
+</Step>
+
+</StepSlider>
+
+## 6. Tổng hợp
+
+| Thành phần | Vai trò | Câu hỏi trả lời |
+| --- | --- | --- |
+| Run | Một lần thực thi graph | Agent đang chạy gì? |
+| Thread | Một cuộc hội thoại | Agent đang tương tác với ai, trong context nào? |
+| Store | Long-term memory | Agent nhớ gì về người dùng qua nhiều threads? |
+
+Khi nào dùng tính năng nào:
+
+| Tính năng | Use case |
+| --- | --- |
+| Background Runs | Research Agent chạy lâu |
+| Streaming | Chatbot trả lời realtime |
+| Threads | Quản lý lịch sử hội thoại |
+| Checkpoints | Khôi phục trạng thái workflow |
+| Copy Threads | Thử nhiều hướng xử lý |
+| State Editing | Human-in-the-loop |
+| Store | Ghi nhớ thông tin người dùng lâu dài |
+
+## Takeaway
+
+1. **LangGraph Server** cung cấp API để ứng dụng bên ngoài tương tác với Agent.
+2. **LangGraph SDK** quản lý Runs, Threads và Store qua `client.runs`, `client.threads`, `client.store`.
+3. **Runs** hỗ trợ background execution và streaming.
+4. **Threads** lưu lịch sử và checkpoints, hỗ trợ copy (fork) và chỉnh sửa state.
+5. **Store** giúp Agent nhớ thông tin người dùng xuyên nhiều threads.
+
+Hiểu rõ sự tách biệt giữa Run, Thread và Store là nền tảng để thiết kế hệ thống Agent xử lý bất đồng bộ, duy trì hội thoại, phục hồi workflow và ghi nhớ người dùng trong production.
+
+## Tài liệu tham khảo
+
+- [LangGraph Deployment](https://docs.langchain.com/langsmith/self_hosted_data_plane)
+- [LangGraph SDK](https://docs.langchain.com/langsmith/sdk)
+- [Background Runs](https://docs.langchain.com/langsmith/background-run)
+- [Streaming](https://docs.langchain.com/langsmith/streaming)
+- [LangGraph Persistence](https://docs.langchain.com/oss/python/langgraph/persistence)
