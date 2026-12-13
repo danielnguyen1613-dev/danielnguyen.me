@@ -1,0 +1,205 @@
+---
+title: "Double Texting"
+author: "Daniel Nguyen"
+tags:
+  - "LangGraph"
+  - "Double Texting"
+  - "LangGraph SDK"
+  - "Concurrency"
+  - "Python"
+date: "2027-02-05"
+thumbnailText: "LangGraph Core"
+description: "Bốn chiến lược xử lý Double Texting trong LangGraph: reject, enqueue, interrupt và rollback với multitask_strategy."
+---
+
+**Double Texting** là tình huống người dùng gửi nhiều tin nhắn liên tiếp trong khi Agent vẫn đang xử lý request trước đó. Rất phổ biến trong chatbot:
+
+1. User gửi: "Add a ToDo to follow-up with DI Repairs."
+2. Agent vẫn đang xử lý request 1.
+3. User gửi tiếp: "Add a ToDo to mount dresser to the wall."
+4. Backend phải quyết định xử lý request thứ 2 như thế nào.
+
+LangGraph có **4 chiến lược**, chọn qua tham số `multitask_strategy` của `client.runs.create()`.
+
+![4 chiến lược xử lý Double Texting](/images/blog/langgraph-double-texting-strategies.svg)
+
+## 1. Tổng quan
+
+| Chiến lược | Ý nghĩa | Luồng |
+| --- | --- | --- |
+| `reject` | Từ chối request mới khi request cũ chưa xong | Run 1: Processing → Run 2: Rejected |
+| `enqueue` | Xếp request mới vào hàng đợi | Run 1: Processing → Run 2: Queued → Processing |
+| `interrupt` | Dừng request cũ, giữ lại tiến trình đã làm, chạy request mới | Run 1: Interrupted → Run 2: Processing |
+| `rollback` | Dừng request cũ, xóa run cũ, chạy request mới | Run 1: Deleted → Run 2: Processing |
+
+## 2. Chi tiết từng chiến lược
+
+Các ví dụ dưới đây đều giả định đã có `client`, `thread`, `graph_name` và `config`.
+
+<StepSlider>
+
+<Step>
+
+**Reject: từ chối request mới**
+
+```python
+run = await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_1)]},
+    config=config,
+)
+
+await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_2)]},
+    config=config,
+    multitask_strategy="reject",
+)
+```
+
+Run 1 đang chạy, Run 2 bị từ chối, Run 1 tiếp tục bình thường.
+
+<Note>
+Run 2 không tự động vào queue. Client phải xử lý lỗi và quyết định có gửi lại hay không.
+</Note>
+
+**Khi nào dùng:** muốn mỗi thread chỉ có một request đang xử lý và không tự thay đổi thứ tự xử lý.
+
+</Step>
+
+<Step>
+
+**Enqueue: xếp hàng request**
+
+```python
+first_run = await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_1)]},
+    config=config,
+)
+
+second_run = await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_2)]},
+    config=config,
+    multitask_strategy="enqueue",
+)
+
+await client.runs.join(thread["thread_id"], second_run["run_id"])
+```
+
+Run 2 ở trạng thái Queued và chỉ bắt đầu sau khi Run 1 hoàn thành.
+
+- Không mất message
+- Giữ thứ tự các request
+- Không chạy đồng thời hai run trên cùng thread
+
+**Khi nào dùng:** user gửi nhiều yêu cầu độc lập và muốn Agent xử lý lần lượt tất cả, ví dụ chatbot Todo mà user liên tục thêm việc.
+
+</Step>
+
+<Step>
+
+**Interrupt: ngắt request cũ**
+
+```python
+second_run = await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_2)]},
+    config=config,
+    multitask_strategy="interrupt",
+)
+
+await client.runs.join(thread["thread_id"], second_run["run_id"])
+```
+
+Ví dụ: Run 1 là "Give me a summary of my ToDos due tomorrow." rồi user đổi ý với Run 2 "Never mind, create a ToDo to Order Ham for Thanksgiving by next Friday."
+
+Cách hoạt động: Run 1 bị interrupt, lịch sử và state đã được ghi nhận của Run 1 vẫn được giữ, rồi Run 2 bắt đầu. Kiểm tra trạng thái:
+
+```python
+status = await client.runs.get(thread["thread_id"], interrupted_run["run_id"])
+print(status["status"])  # interrupted
+```
+
+<Note>
+Interrupt không xóa những gì đã làm. Thay đổi đã ghi vào state/checkpoint vẫn có thể được giữ lại.
+</Note>
+
+**Khi nào dùng:** user đổi ý hoặc gửi yêu cầu mới ưu tiên cao hơn.
+
+</Step>
+
+<Step>
+
+**Rollback: hoàn tác request cũ**
+
+```python
+second_run = await client.runs.create(
+    thread["thread_id"],
+    graph_name,
+    input={"messages": [HumanMessage(content=user_input_2)]},
+    config=config,
+    multitask_strategy="rollback",
+)
+```
+
+Ví dụ: Run 1 là "Add a ToDo to call to make appointment at Yoga." rồi user sửa lại: "Actually, add a ToDo to drop by Yoga in person on Sunday."
+
+Cách hoạt động: Run 1 bị dừng và rollback, bị xóa khỏi lịch sử run của thread, rồi Run 2 bắt đầu. Kiểm tra:
+
+```python
+try:
+    await client.runs.get(thread["thread_id"], rolled_back_run["run_id"])
+except httpx.HTTPStatusError:
+    print("Original run was correctly deleted")
+```
+
+<Warning>
+Rollback chỉ xóa run khỏi lịch sử, không tự đảo ngược side effect bên ngoài như email đã gửi hay API thanh toán đã gọi.
+</Warning>
+
+**Khi nào dùng:** request mới thay thế hoàn toàn request cũ và không cần giữ run cũ.
+
+</Step>
+
+</StepSlider>
+
+## 3. So sánh
+
+| Tiêu chí | Reject | Enqueue | Interrupt | Rollback |
+| --- | --- | --- | --- | --- |
+| Nhận request mới | Không | Có | Có | Có |
+| Run cũ tiếp tục | Có | Có | Không | Không |
+| Run mới chạy ngay | Không | Không | Có | Có |
+| Giữ run cũ | Có | Có | Có | Không |
+| Giữ thứ tự | Không áp dụng | Có | Không | Không |
+
+## 4. Chọn chiến lược cho chatbot thực tế
+
+Với kiến trúc Next.js (Chat UI) → FastAPI (Backend) → LangGraph API (Thread + Run management), `multitask_strategy` được truyền khi backend tạo run.
+
+- **Enqueue:** xử lý tất cả message theo thứ tự
+- **Interrupt:** user hay đổi ý, request mới thay thế request đang chạy
+- **Reject:** kiểm soát concurrency chặt chẽ
+- **Rollback:** thay thế run cũ và không giữ lịch sử run đó
+
+<Warning>
+Nếu Agent có side effects như tạo đơn hàng, gửi email hay thanh toán, hãy thiết kế idempotency và cơ chế xử lý giao dịch riêng. Đừng xem Interrupt/Rollback là cơ chế tự động undo các hành động bên ngoài.
+</Warning>
+
+## Takeaway
+
+1. **Thread** lưu conversation và state, **Run** là một lần thực thi graph trên thread.
+2. Double Texting là nhiều run được gửi trên cùng một thread.
+3. `multitask_strategy` (`reject`, `enqueue`, `interrupt`, `rollback`) quyết định cách xử lý các run cạnh tranh.
+4. `client.runs.join()` giúp chờ một run hoàn thành.
+
+Double Texting giải quyết bài toán concurrency ở cấp Thread, để chatbot xử lý nhiều message liên tiếp mà không mất kiểm soát quá trình thực thi Agent.
+
+Tài liệu chính thức: [LangSmith – Double Texting](https://docs.langchain.com/langsmith/double-texting).

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 360" width="840" height="360">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="360" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    4 chiến lược xử lý Double Texting (multitask_strategy)
+  </text>
+
+  <!-- Row labels -->
+  <g font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e96a45">
+    <text x="24" y="92">reject</text>
+    <text x="24" y="158">enqueue</text>
+    <text x="24" y="224">interrupt</text>
+    <text x="24" y="290">rollback</text>
+  </g>
+
+  <!-- Row 1: reject -->
+  <rect x="130" y="68" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="230" y="91" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 1: Processing</text>
+  <line x1="330" y1="86" x2="418" y2="86" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <rect x="425" y="68" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#525252" stroke-dasharray="4,3" />
+  <text x="525" y="91" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="12">Run 2: Rejected</text>
+  <text x="650" y="91" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Run 1 chạy tiếp bình thường</text>
+
+  <!-- Row 2: enqueue -->
+  <rect x="130" y="134" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="230" y="157" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 1: Processing</text>
+  <line x1="330" y1="152" x2="418" y2="152" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <rect x="425" y="134" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="525" y="157" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 2: Queued → Processing</text>
+  <text x="650" y="157" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Chạy sau khi Run 1 xong</text>
+
+  <!-- Row 3: interrupt -->
+  <rect x="130" y="200" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="230" y="223" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 1: Interrupted</text>
+  <line x1="330" y1="218" x2="418" y2="218" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <rect x="425" y="200" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="525" y="223" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 2: Processing</text>
+  <text x="650" y="223" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Giữ lại state đã ghi của Run 1</text>
+
+  <!-- Row 4: rollback -->
+  <rect x="130" y="266" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#525252" stroke-dasharray="4,3" />
+  <text x="230" y="289" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="12">Run 1: Deleted</text>
+  <line x1="330" y1="284" x2="418" y2="284" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <rect x="425" y="266" width="200" height="36" rx="8" fill="#2e2e2e" stroke="#404040" />
+  <text x="525" y="289" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="12">Run 2: Processing</text>
+  <text x="650" y="289" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">Xóa run cũ khỏi lịch sử</text>
+
+  <text x="420" y="338" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Tất cả xảy ra trên cùng một thread: Run 2 được gửi khi Run 1 chưa hoàn thành.
+  </text>
+</svg>
