@@ -1,0 +1,180 @@
+---
+title: "Connecting to a LangGraph Deployment"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph SDK"
+  - "Deployment"
+  - "Streaming"
+  - "Python"
+date: "2027-01-05"
+thumbnailText: "LangSmith"
+description: "Kết nối tới LangGraph Deployment bằng SDK: Assistant, Thread, Run, runs.wait, runs.stream và so sánh với graph.invoke() ở local."
+---
+
+Khi phát triển ở local, bạn gọi trực tiếp `graph.invoke()` (chạy và chờ kết quả) hoặc `graph.astream()` (nhận kết quả theo luồng). Sau khi deploy lên **LangSmith**, graph chạy trong container trên server, bạn không còn truy cập graph object nữa. Client giao tiếp với Agent qua **HTTP API bằng LangGraph SDK**.
+
+![Local execution và Deployed execution](/images/blog/langsmith-local-vs-deployed.svg)
+
+## 1. Local vs Deployment
+
+- **Local:** Client/Script gọi `graph.invoke()` hoặc `graph.astream()` trực tiếp.
+- **Deployed:** Client + SDK gửi `POST /runs` tới API Server, đưa vào Queue, Worker gọi `graph.invoke()` bên trong, kết quả trả về qua HTTP hoặc SSE.
+
+<Note>
+Graph vẫn chạy bằng LangGraph runtime như trước. Khác biệt chỉ nằm ở cách client gửi request và nhận kết quả.
+</Note>
+
+## 2. Ba khái niệm chính
+
+| Khái niệm | Ý nghĩa |
+| --- | --- |
+| **Assistant** | Configuration record trên deployed graph. Mỗi graph tự có một `default assistant`, và có thể tạo thêm named assistants với cấu hình riêng |
+| **Thread** | Một cuộc hội thoại. Lưu history, state được persist trong checkpoint store, nhiều runs có thể dùng chung `thread_id` |
+| **Run** | Một lần thực thi Agent. Cần `thread_id`, `assistant_id` và `input` |
+
+Trong bài này dùng assistant mặc định:
+
+```python
+assistant_id = "tutor"
+```
+
+## 3. Kết nối tới Deployment
+
+<StepSlider>
+
+<Step>
+
+**Tạo client**
+
+Kết nối qua URL và API key:
+
+```python
+import os
+import sys
+from langgraph_sdk import get_client
+
+DEPLOYMENT_URL = (
+    sys.argv[1] if len(sys.argv) > 1 else "http://localhost:2024"
+)
+API_KEY = os.environ.get("LANGSMITH_API_KEY", "")
+
+client = get_client(url=DEPLOYMENT_URL, api_key=API_KEY)
+```
+
+<Warning>
+Không hardcode API key trong source code.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Tạo thread**
+
+```python
+thread = await client.threads.create()
+thread_id = thread["thread_id"]
+```
+
+Thread được tạo trên server và lưu trong checkpoint store.
+
+</Step>
+
+<Step>
+
+**Chạy Agent và chờ kết quả (`runs.wait`)**
+
+Tương đương `graph.invoke()` ở local:
+
+```python
+query = "What is the LangGraph runtime?"
+
+result = await client.runs.wait(
+    thread_id,
+    "tutor",
+    input={"messages": [{"role": "user", "content": query}]},
+)
+print(result)
+```
+
+`runs.wait()` chờ Agent hoàn thành rồi mới trả về kết quả cuối cùng.
+
+</Step>
+
+<Step>
+
+**Stream response (`runs.stream`)**
+
+Tương đương `graph.astream()`:
+
+```python
+async for event in client.runs.stream(
+    thread_id,
+    "tutor",
+    input={"messages": [{"role": "user", "content": query}]},
+    stream_mode="messages-tuple",
+):
+    if event.event != "messages":
+        continue
+
+    message_chunk, metadata = event.data
+    if message_chunk.get("type") != "AIMessageChunk":
+        continue
+
+    content = message_chunk.get("content", "")
+    if content:
+        print(content, end="", flush=True)
+```
+
+`stream_mode="messages-tuple"` nhận message chunks trong lúc Agent chạy. Code chỉ xử lý `AIMessageChunk` để hiển thị phản hồi, bỏ qua tool calls và tool results.
+
+</Step>
+
+</StepSlider>
+
+## 4. So sánh Local và Deployment
+
+| Local | Deployment |
+| --- | --- |
+| `graph.invoke()` | `client.runs.wait()` |
+| `graph.astream()` | `client.runs.stream()` |
+| Graph object | HTTP API |
+| Local state/config | Server-side thread |
+| Local execution | Worker execution |
+
+## 5. Input, Context và Config
+
+Mỗi lần gọi graph ở local có ba thành phần:
+
+| Thành phần | Ý nghĩa |
+| --- | --- |
+| `input` | Conversation state, messages... |
+| `context` | Runtime values theo `context_schema` |
+| `config` | Runtime configuration như recursion limit, thread ID |
+
+```python
+graph.invoke(
+    {"messages": [...]},
+    context={
+        "module_id": "module-1",
+        "store_namespace": "jane@example_com",
+    },
+    config={"configurable": {"thread_id": "abc-123"}},
+)
+```
+
+Trong deployment, cách truyền context và cấu hình assistant sẽ được đào sâu ở bài Assistants tiếp theo.
+
+## Takeaway
+
+1. Deployment chạy Agent bên trong server container.
+2. LangGraph SDK giúp client giao tiếp với Agent qua HTTP.
+3. `runs.wait()` tương đương `graph.invoke()`, `runs.stream()` tương đương `graph.astream()`.
+4. Thread lưu conversation history qua checkpoint store.
+5. Assistant xác định configuration dùng khi chạy graph.
+6. Mỗi run cần `thread_id`, `assistant_id` và `input`.
+
+Khi lên production, bạn không gọi graph trực tiếp mà qua SDK. Cách này tách biệt client và Agent runtime, hỗ trợ deploy, scaling và quản lý conversation trên server.
+
+Bài tiếp theo: Assistants, tạo nhiều cấu hình Agent khác nhau trên cùng một deployed graph.
