@@ -1,0 +1,272 @@
+---
+title: "Deploying Agents Without Coding with DeepAgents CLI"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Deep Agents"
+  - "DeepAgents CLI"
+  - "Deployment"
+  - "Python"
+date: "2027-01-17"
+thumbnailText: "LangSmith"
+description: "Build và deploy AI Agent bằng DeepAgents CLI chỉ với file cấu hình: deepagents.toml, AGENTS.md, skills, mcp.json, subagents và user memory."
+---
+
+**DeepAgents CLI** cho phép build và deploy AI Agent mà không cần viết code Python. Thay vì tự viết `agent.py`, middleware hay graph workflow, bạn khai báo cấu hình bằng các file theo chuẩn, và CLI tự build Agent từ:
+
+- `AGENTS.md`: system prompt và hướng dẫn
+- `skills/`: các kỹ năng Agent có thể dùng
+- `mcp.json`: MCP servers và external tools
+- `subagents/`: các Agent chuyên biệt
+- `deepagents.toml`: cấu hình tổng thể
+
+![DeepAgents CLI: từ file cấu hình đến Deployment](/images/blog/langsmith-deepagents-cli.svg)
+
+## 1. Project Structure
+
+```text
+my-agent/
+├── deepagents.toml
+├── AGENTS.md
+├── .env
+├── mcp.json
+├── skills/
+│   └── module-1/
+│       ├── SKILL.md
+│       └── information.md
+├── subagents/
+│   └── researcher/
+│       ├── deepagents.toml
+│       ├── AGENTS.md
+│       └── skills/
+└── user/
+    └── AGENTS.md
+```
+
+Chỉ bắt buộc `deepagents.toml` và `AGENTS.md`, các thư mục còn lại là optional.
+
+## 2. Các thành phần
+
+<StepSlider>
+
+<Step>
+
+**`deepagents.toml`**
+
+File cấu hình chính của Agent:
+
+```toml
+[agent]
+name = "my-agent"
+model = "anthropic:claude-sonnet-4-6"
+
+[auth]
+provider = "anonymous"
+
+[frontend]
+enabled = true
+app_name = "My Agent"
+
+[sandbox]
+provider = "langsmith"
+scope = "thread"
+
+[memories]
+backend = "store"
+```
+
+| Section | Chức năng |
+| --- | --- |
+| `[agent]` | Tên Agent và AI model |
+| `[auth]` | Xác thực người dùng |
+| `[frontend]` | Bật React Chat UI |
+| `[sandbox]` | Môi trường thực thi code |
+| `[memories]` | Cấu hình lưu trữ memory |
+
+- `anonymous`: truy cập không cần authentication
+- `supabase`, `clerk`: xác thực bằng user token
+- `scope = "thread"`: mỗi conversation có sandbox riêng
+- `scope = "assistant"`: sandbox dùng chung giữa các conversation của assistant
+- `backend = "store"`: lưu memory trong LangGraph Store
+- `backend = "hub"`: lưu trên LangSmith Hub, có versioning
+
+</Step>
+
+<Step>
+
+**`AGENTS.md` và Skills**
+
+`AGENTS.md` là system prompt, được load khi bắt đầu session và giữ trong context suốt conversation:
+
+```markdown
+# Agent Instructions
+
+You are a helpful assistant.
+
+Answer questions clearly and concisely.
+
+Keep your responses focused on what the user asked.
+```
+
+`AGENTS.md` của main agent là read-only khi runtime.
+
+Skills cho Agent kiến thức và hướng dẫn chuyên biệt:
+
+```text
+skills/
+└── module-1/
+    ├── SKILL.md
+    └── information.md
+```
+
+- `SKILL.md`: hướng dẫn cách thực hiện một skill
+- `information.md`: tài liệu tham khảo cho skill
+
+Agent chỉ đọc skill khi cần (on-demand), không đưa toàn bộ kiến thức vào system prompt từ đầu.
+
+</Step>
+
+<Step>
+
+**MCP Servers: `mcp.json`**
+
+```json
+{
+  "mcpServers": {
+    "docs": {
+      "url": "https://docs.langchain.com/mcp",
+      "transport": "http"
+    }
+  }
+}
+```
+
+<Warning>
+Deployment chỉ hỗ trợ HTTP và SSE transport. Không hỗ trợ STDIO vì môi trường production không thể tự spawn local process như khi chạy trên máy cá nhân.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Subagents**
+
+Subagents là các Agent chuyên biệt mà main agent giao nhiệm vụ:
+
+```text
+subagents/
+└── researcher/
+    ├── deepagents.toml
+    ├── AGENTS.md
+    └── skills/
+```
+
+Ví dụ: Main Agent điều phối, Researcher tìm kiếm thông tin, Analyst phân tích dữ liệu. Mỗi subagent có state, messages và skills riêng, độc lập với main agent. CLI tự phát hiện các thư mục subagent và tạo task tool để main agent gọi.
+
+</Step>
+
+<Step>
+
+**User Memory**
+
+Thư mục `user/` cung cấp memory ghi được theo từng người dùng:
+
+```text
+user/
+└── AGENTS.md
+```
+
+- Mỗi user có namespace riêng dựa trên danh tính xác thực
+- Agent đọc và ghi được memory
+- Memory được duy trì qua nhiều sessions
+- Khi redeploy, memory người dùng đã tồn tại không bị ghi đè
+
+Đây là cơ chế giúp Agent học hỏi và cá nhân hóa theo từng user.
+
+</Step>
+
+</StepSlider>
+
+## 3. CLI hoạt động thế nào
+
+CLI không chỉ gom file cấu hình. Nó tự build Agent bằng `create_deep_agent(...)` với các thành phần:
+
+| Component | Vai trò |
+| --- | --- |
+| `CompositeBackend` | Quản lý filesystem và storage |
+| `MemoryMiddleware` | Hỗ trợ đọc và ghi memory |
+| `SkillsMiddleware` | Load skills từ file |
+| Sandbox | Môi trường thực thi code (optional) |
+
+CLI áp sẵn các permission:
+
+- `/memories/AGENTS.md`: read-only
+- `/memories/skills/**`: read-only
+- `/memories/user/**`: writable theo từng user
+- Subagents: isolated environment
+
+Đường dẫn `/memories/` được hardcode qua `MEMORIES_PREFIX`.
+
+## 4. Ba CLI commands
+
+```bash
+cd lca-deployment/python
+uv sync
+```
+
+```bash
+# 1. Init: tạo project skeleton với các file cấu hình mặc định
+uv run deepagents init my-agent
+
+# 2. Dev: chạy local để kiểm tra trước khi deploy
+uv run deepagents dev --port 2024
+
+# 3. Deploy: build image và tạo production deployment
+uv run deepagents deploy
+```
+
+<Note>
+Mỗi lần chạy `deploy` tạo một deployment/revision mới, không cập nhật trực tiếp deployment hiện tại.
+</Note>
+
+## 5. CLI hay Code-based?
+
+| Tiêu chí | DeepAgents CLI | Code-based |
+| --- | --- | --- |
+| System Prompt | `AGENTS.md` | Python |
+| Skills | `SKILL.md` | Custom implementation |
+| MCP Tools | `mcp.json` | Code |
+| Subagents | Folder-based | Code |
+| Middleware | Built-in | Custom |
+| Backend | `CompositeBackend` | Custom backend |
+| Graph structure | Theo convention | Tùy chỉnh hoàn toàn |
+
+**Chọn CLI khi:** Agent có cấu trúc tiêu chuẩn, chỉ cần System Prompt, Skills và MCP Tools, dùng được middleware mặc định, và muốn deploy nhanh, ít code.
+
+**Chọn Code-based khi:** cần custom middleware, đổi backend, custom graph workflow, hoặc kiểm soát sâu logic của Agent.
+
+## 6. Sau khi deploy
+
+Deployment chạy trên LangSmith Agent Server runtime với hơn 30 endpoints:
+
+| API | Chức năng |
+| --- | --- |
+| Agent Protocol | Threads, Runs, State |
+| MCP | Dùng Agent như một tool |
+| A2A | Giao tiếp giữa các Agent |
+| Human-in-the-loop | Approval cho hành động nhạy cảm |
+| Memory | Truy cập Checkpointer và Store |
+
+Ngoài ra có `/docs` (Swagger UI), default assistant ID là `agent`, và client dùng `langgraph-sdk` để kết nối và gọi Agent.
+
+## Takeaway
+
+1. DeepAgents CLI giúp deploy Agent mà không cần viết code Python.
+2. `AGENTS.md` là system prompt, `skills/` mở rộng kiến thức, `mcp.json` cung cấp external tools.
+3. Subagents chia nhiệm vụ cho các Agent chuyên biệt.
+4. User Memory cho mỗi người dùng bộ nhớ riêng, giữ qua nhiều sessions.
+5. CLI tự cấu hình middleware, backend và permissions theo convention.
+6. CLI hợp với Agent tiêu chuẩn, Code-based hợp với hệ thống cần tùy chỉnh sâu.
+7. Sau deploy, Agent có đầy đủ API qua LangSmith Agent Server.
+
+DeepAgents CLI không thay thế hoàn toàn việc lập trình Agent. Nó là một abstraction layer chuẩn hóa cấu trúc project và tự động hóa build/deploy. Khi cần kiểm soát sâu về middleware, backend hoặc graph architecture, hãy dùng code-based deployment.
