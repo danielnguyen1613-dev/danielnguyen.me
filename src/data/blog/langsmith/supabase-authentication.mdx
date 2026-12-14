@@ -1,0 +1,203 @@
+---
+title: "Authentication Flow với Supabase"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Supabase"
+  - "JWT"
+  - "Authentication"
+  - "Python"
+date: "2027-01-15"
+thumbnailText: "LangSmith"
+description: "Tích hợp Supabase làm Identity Provider cho LangGraph Agent Server: xác thực JWT bằng @auth.authenticate và cô lập dữ liệu bằng @auth.on."
+---
+
+Hardcoded token chỉ phù hợp để học. Trong production, bạn nên dùng một **Identity Provider** như Supabase để xác thực bằng JWT, và vẫn đảm bảo mỗi user chỉ truy cập dữ liệu của chính mình. Bài này tích hợp Supabase vào LangGraph Agent Server.
+
+![Authentication Flow: Client, Supabase và Agent Server](/images/blog/langsmith-supabase-auth-flow.svg)
+
+## 1. Kiến trúc
+
+| Component | Responsibility |
+| --- | --- |
+| Client (Web/Mobile UI) | Thu thập credentials, lấy JWT |
+| Auth Provider (Supabase) | Quản lý user, cấp và xác thực JWT |
+| Agent Server | Validate JWT và kiểm soát quyền truy cập (`@auth.authenticate` → `@auth.on`) |
+
+## 2. Authentication Flow
+
+1. User đăng nhập bằng email/password
+2. Client gửi credentials tới Supabase
+3. Supabase trả signed JWT
+4. Client gửi request tới Agent Server kèm Bearer JWT
+5. `@auth.authenticate` gọi Supabase `/auth/v1/user` để validate JWT
+6. Supabase trả user profile
+7. `@auth.on` áp authorization, lọc dữ liệu theo owner
+8. Agent Server xử lý request và trả response
+
+JWT được gửi trong mỗi request. Agent Server không lưu credentials, chỉ xác thực token với Auth Provider.
+
+## 3. Triển khai
+
+<StepSlider>
+
+<Step>
+
+**Cấu hình Supabase**
+
+Hai loại API key:
+
+| Key | Usage | Location |
+| --- | --- | --- |
+| `SUPABASE_SECRET_KEY` | Agent Server xác thực request tới Supabase | Server-side |
+| `SUPABASE_PUBLISHABLE_KEY` | Client đăng nhập và lấy JWT | Client-side |
+
+```env
+SUPABASE_URL=https://[project-ref].supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+- Secret Key tuyệt đối không expose ra client
+- Publishable Key dùng được trong client-side code
+- Tắt Confirm email khi tạo test accounts để đăng nhập ngay
+- Production nên bật lại email confirmation
+
+</Step>
+
+<Step>
+
+**`@auth.authenticate` gọi Supabase**
+
+Thay hardcoded token bằng HTTP request tới Supabase:
+
+```python
+@auth.authenticate
+async def get_current_user(
+    authorization: str | None,
+) -> Auth.types.MinimalUserDict:
+    if not authorization:
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Missing token",
+        )
+
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer":
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Invalid scheme",
+        )
+
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"{SUPABASE_URL}/auth/v1/user",
+            headers={
+                "Authorization": authorization,
+                "apiKey": SUPABASE_SECRET_KEY,
+            },
+        )
+        response.raise_for_status()
+        user = response.json()
+
+    return {
+        "identity": user["id"],
+        "email": user["email"],
+        "is_authenticated": True,
+    }
+```
+
+Cách hoạt động: nhận JWT từ header, kiểm tra Bearer scheme, gửi token tới Supabase, Supabase xác thực và trả user profile, rồi lấy `user.id` làm identity duy nhất. Token không hợp lệ hoặc request thất bại thì trả HTTP 401.
+
+</Step>
+
+<Step>
+
+**`@auth.on` không cần đổi**
+
+Logic authorization giữ nguyên khi chuyển từ hardcoded token sang Supabase:
+
+```python
+@auth.on
+async def add_owner(ctx: Auth.types.AuthContext, value: dict):
+    filters = {"owner": ctx.user.identity}
+
+    metadata = value.setdefault("metadata", {})
+    metadata.update(filters)
+
+    return filters
+```
+
+Handler làm hai việc: khi tạo resource, thêm `owner` vào metadata. Khi đọc hoặc search, filter theo identity của user hiện tại. Nhờ vậy mỗi user chỉ truy cập được thread của mình.
+
+</Step>
+
+<Step>
+
+**Test multi-user isolation**
+
+Tạo hai tài khoản Alice và Bob trên Supabase:
+
+```python
+token1 = await login(EMAIL1, PASSWORD)
+token2 = await login(EMAIL2, PASSWORD)
+
+alice = get_client(url=URL, headers={"Authorization": f"Bearer {token1}"})
+bob = get_client(url=URL, headers={"Authorization": f"Bearer {token2}"})
+
+alice_thread = await alice.threads.create()
+
+# Bob thử truy cập thread của Alice
+await bob.threads.get(alice_thread["thread_id"])
+```
+
+Kết quả mong đợi:
+
+```text
+Alice created thread: 019dc647-...
+
+Bob correctly blocked:
+404 — Thread not found
+
+Alice sees 1 thread(s)
+Bob sees 0 thread(s)
+```
+
+HTTP 404 xuất hiện vì filter owner không tìm thấy resource của Bob, nên user không biết hay truy cập được resource của người khác.
+
+</Step>
+
+</StepSlider>
+
+## 4. Authentication và Authorization
+
+| | Authentication | Authorization |
+| --- | --- | --- |
+| Câu hỏi | Who are you? | What can you access? |
+| LangGraph | `@auth.authenticate` | `@auth.on` |
+| Nhiệm vụ | Xác minh danh tính | Kiểm soát quyền truy cập |
+| Kết quả | User identity | Access filters |
+
+Hai lớp tách biệt hoàn toàn. Nếu thay Supabase bằng Auth0, Firebase Authentication hoặc Clerk, bạn chỉ đổi HTTP call trong `@auth.authenticate`. `@auth.on`, `langgraph.json` và Agent Graph giữ nguyên.
+
+## 5. Tổng kết Module 5
+
+| Lesson | Nội dung |
+| --- | --- |
+| M5.1 | Kiến trúc Authentication và Authorization |
+| M5.2 | `@auth.authenticate` với hardcoded tokens |
+| M5.3 | `@auth.on` để tạo private conversations |
+| M5.4 | Thay hardcoded tokens bằng JWT validation từ Supabase |
+
+## Takeaway
+
+- **JWT-based authentication:** dùng Identity Provider cấp JWT thay vì hardcoded tokens.
+- **Separation of concerns:** Authentication và Authorization là hai lớp độc lập.
+- **User isolation:** dùng `owner` metadata để mỗi user chỉ truy cập dữ liệu của mình.
+- **Provider flexibility:** đổi Supabase sang Auth0, Firebase hay Clerk mà không viết lại authorization logic.
+
+Với chatbot RAG hoặc AI Agent dùng Next.js + FastAPI + LangGraph, mô hình này giúp mỗi khách hàng có conversation history, memory và thread riêng. Identity từ Auth Provider là cơ sở để kiểm soát quyền truy cập xuyên suốt hệ thống.
+
+<Note>
+Đây là mô hình trong bài học. Khi triển khai production cần bổ sung xử lý lỗi, timeout, connection pooling và chiến lược cache xác thực phù hợp.
+</Note>
