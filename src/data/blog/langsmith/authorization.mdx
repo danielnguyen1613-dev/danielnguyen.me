@@ -1,0 +1,222 @@
+---
+title: "Authorization in LangGraph"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Authorization"
+  - "Multi-tenancy"
+  - "LangGraph"
+  - "Python"
+date: "2027-01-14"
+thumbnailText: "LangSmith"
+description: "Triển khai Authorization với @auth.on: ownership qua metadata, filter, 404 so với 403, scoped handlers và Store authorization."
+---
+
+Bài trước ta đã xác thực người dùng bằng `@auth.authenticate`. Nhưng Authentication chỉ cho biết **bạn là ai**, chưa kiểm soát **bạn được truy cập gì**. Nếu chỉ có Authentication, Bob vẫn đọc được conversation của Alice nếu biết `thread_id`. LangGraph giải quyết bằng `@auth.on`, để mỗi user chỉ truy cập conversations và dữ liệu thuộc quyền của mình.
+
+![Authorization với @auth.on: ownership và filter](/images/blog/langsmith-authorization-ownership.svg)
+
+## 1. Authentication và Authorization
+
+| | Authentication | Authorization |
+| --- | --- | --- |
+| Mục đích | Xác minh danh tính | Kiểm tra quyền truy cập |
+| Câu hỏi | Who are you? | What can you access? |
+| LangGraph | `@auth.authenticate` | `@auth.on` |
+
+Luồng: Incoming Request → `@auth.authenticate` (xác định identity) → `@auth.on` (kiểm tra quyền với resource) → Resource Database (read/write theo authorization rules).
+
+## 2. Cách hoạt động của `@auth.on`
+
+<StepSlider>
+
+<Step>
+
+**Handler: `ctx` và `value`**
+
+```python
+@auth.on
+async def authorize(ctx, value):
+    ...
+```
+
+`ctx` (AuthContext):
+
+| Attribute | Ý nghĩa |
+| --- | --- |
+| `ctx.user` | Thông tin user từ authenticate |
+| `ctx.user.identity` | Unique identifier của user |
+| `ctx.resource` | Loại resource: threads, runs, assistants... |
+| `ctx.action` | Operation: create, read, update, delete, search... |
+
+`value` là request payload của operation hiện tại, ví dụ khi tạo thread:
+
+```json
+{
+  "thread_id": "...",
+  "metadata": {},
+  "if_exists": "raise"
+}
+```
+
+`value.metadata` là field có thể thay đổi để lưu thông tin ownership.
+
+</Step>
+
+<Step>
+
+**Ownership: gắn user vào Thread**
+
+```python
+@auth.on
+async def add_owner(ctx, value: dict):
+    filters = {"owner": ctx.user.identity}
+
+    metadata = value.setdefault("metadata", {})
+    metadata.update(filters)
+
+    return filters
+```
+
+Alice tạo thread thì `metadata.owner = "alice"`, Bob tạo thì `metadata.owner = "bob"`. Mỗi thread đều có thông tin user sở hữu.
+
+**Vì sao vừa update metadata vừa return filters?**
+
+| Operation | Cách hoạt động |
+| --- | --- |
+| Write (create/update) | Update `value.metadata` để lưu owner |
+| Read/search | Return filter để giới hạn kết quả |
+
+Khi Bob truy cập thread của Alice, filter áp dụng tương đương:
+
+```sql
+SELECT * FROM threads
+WHERE metadata @> '{"owner": "bob"}';
+```
+
+Không có record phù hợp nên Bob không truy cập được.
+
+</Step>
+
+<Step>
+
+**404 thay vì 403**
+
+Khi Bob đọc thread của Alice: filter `owner = Bob` không khớp record nào, kết quả là **404 Not Found**.
+
+- **403 Forbidden:** xác nhận resource tồn tại nhưng user không có quyền
+- **404 Not Found:** resource không xuất hiện trong kết quả truy vấn của user
+
+LangGraph dùng 404 để tránh tiết lộ sự tồn tại của tài nguyên riêng tư.
+
+</Step>
+
+<Step>
+
+**Scoped handlers**
+
+Ngoài `@auth.on` tổng quát, bạn định nghĩa handler riêng cho từng resource và action:
+
+```python
+@auth.on.threads.create
+async def on_thread_create(ctx, value):
+    metadata = value.setdefault("metadata", {})
+    metadata["owner"] = ctx.user.identity
+    return {"owner": ctx.user.identity}
+
+@auth.on.threads.read
+async def on_thread_read(ctx, value):
+    return {"owner": ctx.user.identity}
+
+@auth.on.threads.search
+async def on_thread_search(ctx, value):
+    return {"owner": ctx.user.identity}
+```
+
+Rule riêng cho assistants:
+
+```python
+@auth.on.assistants
+async def on_assistants(ctx, value):
+    raise Auth.exceptions.HTTPException(
+        status_code=403,
+        detail="Assistants cannot be modified by users.",
+    )
+```
+
+<Note>
+Handler cụ thể nhất được ưu tiên. Nếu có cả `@auth.on` và `@auth.on.threads.create`, scoped handler xử lý `threads.create`, còn broad handler xử lý các trường hợp còn lại.
+</Note>
+
+</Step>
+
+<Step>
+
+**Store authorization**
+
+Store là key-value storage với namespace do ứng dụng định nghĩa, ví dụ `["user1", "notes"]` và `["user2", "notes"]`. Khác Threads, LangGraph **không tự áp filter dict** vào Store queries, nên bạn phải tự kiểm tra namespace:
+
+```python
+@auth.on.store()
+async def on_store(ctx, value: dict):
+    if ctx.user.identity == "admin":
+        return
+
+    namespace = value["namespace"]
+    assert namespace[0] == ctx.user.identity, "Not authorized"
+```
+
+- Admin truy cập mọi namespace
+- User thường chỉ truy cập namespace bắt đầu bằng identity của mình
+- Không hợp lệ thì `assert` gây lỗi và LangGraph chuyển thành 403
+
+| User | Namespace | Kết quả |
+| --- | --- | --- |
+| Alice | `["user1", "notes"]` | Allowed |
+| Bob | `["user1", "notes"]` | Denied |
+| Admin | `["user1", "notes"]` | Allowed |
+
+<Warning>
+Ứng dụng phải thống nhất quy ước identity nằm ở phần tử đầu tiên của namespace.
+</Warning>
+
+</Step>
+
+</StepSlider>
+
+## 3. Tổng kết
+
+| Thành phần | Vai trò |
+| --- | --- |
+| `@auth.authenticate` | Xác thực danh tính |
+| `@auth.on` | Authorization tổng quát |
+| `ctx.user.identity` | Định danh user |
+| `ctx.resource` | Loại resource |
+| `ctx.action` | Operation đang thực hiện |
+| `value.metadata` | Lưu ownership |
+| Return filter | Giới hạn truy cập Threads/Runs |
+| Scoped handlers | Phân quyền theo resource/action |
+| `@auth.on.store()` | Kiểm tra quyền truy cập Store |
+
+## 4. Áp dụng cho chatbot multi-tenant
+
+Cấu trúc: Tenant → Users → Threads → Messages. Mỗi thread cần có owner hoặc tenant identifier:
+
+```json
+{
+  "owner": "user_123",
+  "tenant_id": "company_abc"
+}
+```
+
+Khi truy cập, kiểm tra cả user và tenant nếu cần cô lập theo tổ chức. Với chatbot SaaS, khách hàng A không được đọc conversation hoặc dữ liệu riêng tư của khách hàng B.
+
+## Takeaway
+
+1. Authentication và Authorization là hai nhiệm vụ khác nhau.
+2. Với Threads: gắn ownership khi tạo, filter khi đọc/search.
+3. Scoped handlers cho phép phân quyền chi tiết theo resource và action.
+4. Store không tự áp filter, nên phải kiểm tra namespace thủ công.
+5. Dùng 404 cho tài nguyên ngoài quyền truy cập để tránh lộ thông tin.
+
+Nguồn: LangChain Academy, Deployment, Module 5, Lesson 3: Authorization.
