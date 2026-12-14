@@ -1,0 +1,6 @@
+{
+  "name": "LangSmith",
+  "icon": "langsmith.svg",
+  "color": "#9a3412",
+  "description": "LangSmith platform — deploy, observe, and manage agents with assistants, tracing, and managed runtime."
+}
