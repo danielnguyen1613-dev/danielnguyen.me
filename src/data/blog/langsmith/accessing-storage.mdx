@@ -1,0 +1,163 @@
+---
+title: "Accessing Storage in LangGraph Deployments"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph SDK"
+  - "Store"
+  - "Checkpointer"
+  - "Python"
+date: "2027-01-10"
+thumbnailText: "LangSmith"
+description: "Đọc và ghi Store, đọc Checkpointer và update state qua LangGraph SDK mà không cần invoke agent."
+---
+
+Với LangGraph SDK, bạn truy cập dữ liệu trong deployment từ bên ngoài **mà không cần gọi agent**. Bài này tập trung vào hai loại storage:
+
+1. **Store:** dữ liệu dài hạn, chia sẻ giữa nhiều threads
+2. **Checkpointer:** trạng thái từng thread, gồm conversation history
+
+Container Filesystem không truy cập trực tiếp được qua SDK.
+
+![Truy cập Storage qua LangGraph SDK](/images/blog/langsmith-storage-sdk-access.svg)
+
+## 1. Truy cập Storage
+
+<StepSlider>
+
+<Step>
+
+**Store: đọc và ghi dữ liệu**
+
+Store hoạt động như một Key-Value Database. Mỗi record gồm:
+
+- `namespace`: nhóm dữ liệu, thường đại diện một user
+- `key`: tên record
+- `value`: nội dung dữ liệu
+
+```python
+NAMESPACE = ("john_doe",)
+
+await client.store.put_item(
+    NAMESPACE,
+    key="profile",
+    value={
+        "first_name": "John",
+        "last_name": "Doe",
+        "email": "john@example.com",
+        "goals": "Learn LangGraph",
+    },
+)
+```
+
+| Method | Chức năng |
+| --- | --- |
+| `put_item()` | Ghi hoặc cập nhật dữ liệu |
+| `get_item()` | Đọc một record |
+| `search_items()` | Liệt kê records theo namespace |
+
+<Note>
+`put_item()` là upsert. Nếu namespace và key đã tồn tại, dữ liệu cũ bị ghi đè.
+</Note>
+
+Đọc một record:
+
+```python
+item = await client.store.get_item(NAMESPACE, key="profile")
+print(item["value"])
+```
+
+Lấy toàn bộ dữ liệu trong namespace:
+
+```python
+result = await client.store.search_items(NAMESPACE)
+for entry in result["items"]:
+    print(entry["key"], entry["value"])
+```
+
+Trong `deep_tutor`: `/register` lưu thông tin student vào Store, `/login` tìm profile từ Store, và admin có thể đọc hoặc sửa thông tin user mà không cần chạy agent.
+
+</Step>
+
+<Step>
+
+**Checkpointer: đọc trạng thái hội thoại**
+
+Checkpointer lưu Graph State sau mỗi superstep. Một lượt hội thoại có thể đi qua: Human message → AI response → Tool execution → AI response → Checkpoint mới.
+
+Đọc trạng thái mới nhất:
+
+```python
+state = await client.threads.get_state(thread["thread_id"])
+
+messages = state["values"].get("messages", [])
+for msg in messages:
+    print(msg)
+```
+
+`get_state()` trả về checkpoint mới nhất: messages history, state của graph và các dữ liệu khác trong state.
+
+Đọc toàn bộ lịch sử checkpoint:
+
+```python
+history = await client.threads.get_history(thread["thread_id"])
+print(len(history))
+```
+
+`get_history()` trả về tất cả checkpoint của thread. Theo bài học, một lượt hội thoại trong `deep_tutor` tạo khoảng 10 checkpoints, tương ứng các supersteps như LLM execution, tool execution và final response.
+
+</Step>
+
+<Step>
+
+**Cập nhật state**
+
+```python
+await client.threads.update_state(...)
+```
+
+Cho phép cập nhật state và tạo checkpoint mới trực tiếp. Đây là cơ chế nền tảng cho Human-in-the-loop, khi con người cần chỉnh sửa state trước khi agent tiếp tục.
+
+</Step>
+
+</StepSlider>
+
+## 2. So sánh Store và Checkpointer
+
+| Tiêu chí | Store | Checkpointer |
+| --- | --- | --- |
+| Mục đích | Lưu dữ liệu dài hạn | Lưu Graph State |
+| Phạm vi | Nhiều threads | Một thread |
+| Cấu trúc | Namespace + Key | Thread + Checkpoints |
+| Đọc | `get_item()` | `get_state()` |
+| Ghi | `put_item()` | `update_state()` |
+| Lịch sử | `search_items()` | `get_history()` |
+
+## 3. Khi nào dùng
+
+| Use case | Storage |
+| --- | --- |
+| Lưu thông tin user | Store |
+| Lưu user preferences | Store |
+| Lưu cấu hình agent | Store |
+| Lưu lịch sử hội thoại | Checkpointer |
+| Resume conversation | Checkpointer |
+| Debug quá trình chạy agent | Checkpointer |
+| Human-in-the-loop | Checkpointer |
+
+## Takeaway
+
+Không cần invoke agent vẫn truy cập được dữ liệu trong deployment. Qua LangGraph SDK bạn có thể:
+
+- Đọc và ghi Store để quản lý dữ liệu người dùng
+- Đọc Checkpointer để kiểm tra conversation history
+- Xem toàn bộ checkpoint để debug từng bước thực thi
+- Cập nhật thread state để hỗ trợ Human-in-the-loop
+
+Đây là nền tảng cho Admin Dashboard, quản lý user data, debugging và monitoring các hệ thống AI Agent production.
+
+Ghi nhớ:
+
+- Store = long-term shared data
+- Checkpointer = thread-level state persistence
+- Container Filesystem = file thuộc deployment image, không truy cập qua SDK
