@@ -1,0 +1,197 @@
+---
+title: "Deploying LangGraph Agent lên LangSmith"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph"
+  - "Deployment"
+  - "langgraph.json"
+  - "Python"
+date: "2027-01-03"
+thumbnailText: "LangSmith"
+description: "Deploy LangGraph Agent từ local lên LangSmith: langgraph.json, dependencies, environment variables, langgraph dev và langgraph deploy."
+---
+
+Sau khi xây xong Agent bằng LangGraph, bước tiếp theo là deploy lên cloud để dùng thực tế. LangGraph CLI build và deploy Agent lên **LangSmith**, đóng gói 3 thành phần vào Docker container:
+
+- **Code:** source code của Agent
+- **Dependencies:** các thư viện cần thiết
+- **Runtime Environment:** biến môi trường và cấu hình chạy
+
+![Từ Local đến LangSmith Deployment](/images/blog/langsmith-deploy-flow.svg)
+
+## 1. Cấu hình `langgraph.json`
+
+File cấu hình chính của deployment, nằm ở root project:
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "tutor": "./agent/agent.py:graph"
+  },
+  "http": {
+    "app": "./ui/app.py:app"
+  },
+  "env": "../.env"
+}
+```
+
+| Field | Mô tả |
+| --- | --- |
+| `dependencies` | Thư mục chứa package manifest và dependencies |
+| `graphs` | Khai báo Graph cần deploy |
+| `http.app` | Custom API server, ví dụ FastAPI |
+| `env` | Đường dẫn đến file environment variables |
+
+<Note>
+Tên `tutor` trong `graphs` chính là Graph ID dùng trên LangSmith.
+</Note>
+
+## 2. Dependencies và Environment
+
+### Dependencies
+
+Nên tách dependencies cho local development và cho deployment:
+
+```text
+python/
+├── pyproject.toml
+├── .env
+└── deep_tutor/
+    ├── pyproject.toml
+    ├── langgraph.json
+    ├── agent/
+    └── ui/
+```
+
+- `python/pyproject.toml`: dependencies cho development và chạy lesson
+- `deep_tutor/pyproject.toml`: chỉ chứa dependencies cần khi deploy
+
+Nhờ vậy Docker image nhẹ hơn và không cài thư viện thừa.
+
+### Environment variables
+
+Hai API key chính:
+
+- `LANGSMITH_API_KEY`: xác thực với LangSmith, phục vụ tracing và deployment
+- `ANTHROPIC_API_KEY`: cho phép Agent gọi LLM
+
+LangSmith có một số **reserved environment variables** như `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`. CLI tự động bỏ qua các biến này khi deploy vì LangSmith quản lý riêng.
+
+### Vấn đề `DEEP_TUTOR_API_KEY`
+
+Tutor UI chạy bên trong deployment nhưng cần gọi ngược lại API của chính deployment để tạo thread, ghi Store và stream response. Vì `LANGSMITH_API_KEY` bị CLI loại bỏ, bài học dùng một biến alias:
+
+```env
+LANGSMITH_API_KEY=lsv2_...
+DEEP_TUTOR_API_KEY=${LANGSMITH_API_KEY}
+```
+
+`DEEP_TUTOR_API_KEY` giữ giá trị key để ứng dụng dùng khi gọi SDK.
+
+<Warning>
+Không commit API keys lên Git repository.
+</Warning>
+
+## 3. Quy trình Deploy
+
+<StepSlider>
+
+<Step>
+
+**Chạy thử local với `langgraph dev`**
+
+```bash
+cd lca-deployment/python/deep_tutor
+
+uv run langgraph dev
+```
+
+Sau khi khởi động:
+
+- API: `http://localhost:2024`
+- API Docs: `http://localhost:2024/docs`
+- Studio UI: inspect Graph, tạo thread và debug
+
+Mở Studio, gửi message và kiểm tra Agent trả lời đúng trước khi deploy.
+
+</Step>
+
+<Step>
+
+**Deploy lên LangSmith**
+
+```bash
+uv run langgraph deploy
+```
+
+CLI thực hiện:
+
+1. Tìm deployment trên LangSmith
+2. Đóng gói source code thành archive
+3. Upload source code
+4. Trigger Docker build trên cloud
+5. Deploy container
+6. Trả về deployment URL
+
+```text
+Deployment successful!
+
+URL: https://tutor-<hash>.us.langgraph.app
+```
+
+- Docker cần được cài đặt và chạy, nếu không CLI có thể dùng remote build
+- `langgraph deploy` vẫn được đánh dấu Beta trong bài học
+- Python deploy bằng CLI, TypeScript dùng Git-based deployment qua LangSmith UI
+
+</Step>
+
+<Step>
+
+**Kiểm tra Deployment**
+
+Vào mục **Deployments** trên LangSmith để:
+
+- Kiểm tra trạng thái build và deployment
+- Lấy Deployment URL
+- Mở Studio để test Agent trên cloud
+- Quản lý environment variables và secrets
+
+Nên kiểm tra Agent trên cloud trước khi kết nối UI thực tế.
+
+</Step>
+
+</StepSlider>
+
+## 4. Tổng kết quy trình
+
+```text
+Build Agent
+    ↓
+Configure langgraph.json
+    ↓
+Setup Dependencies & Environment
+    ↓
+Run langgraph dev
+    ↓
+Test with LangGraph Studio
+    ↓
+Run langgraph deploy
+    ↓
+Docker Build & Upload
+    ↓
+LangSmith Deployment
+    ↓
+Verify Agent on Cloud
+```
+
+## Takeaway
+
+- `langgraph.json` là file cấu hình trung tâm của deployment.
+- Tách dependencies giữa development và production.
+- Không đưa API keys vào source code.
+- Luôn test bằng `langgraph dev` trước khi deploy.
+- LangSmith Studio hỗ trợ debug cả local và cloud deployment.
+
+Deploy không chỉ là đưa code lên server, mà còn là đảm bảo dependencies, environment và runtime được cấu hình chính xác để Agent chạy ổn định trong production.

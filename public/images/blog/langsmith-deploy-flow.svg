@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" width="840" height="300">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="300" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Từ Local đến LangSmith Deployment
+  </text>
+
+  <!-- Local boundary -->
+  <rect x="24" y="60" width="320" height="170" rx="12" fill="#282828" stroke="#525252" stroke-width="1.2" stroke-dasharray="5,4" />
+  <text x="184" y="82" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">Local</text>
+
+  <!-- Cloud boundary -->
+  <rect x="440" y="60" width="376" height="170" rx="12" fill="#282828" stroke="#e96a45" stroke-width="1.5" stroke-dasharray="5,4" />
+  <text x="628" y="82" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">LangSmith Cloud</text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- local steps -->
+    <rect x="40" y="100" width="130" height="54" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="105" y="122" fill="#f3f4f6" font-size="12" font-weight="600">langgraph.json</text>
+    <text x="105" y="140" fill="#9ca3af" font-size="10">graphs · env</text>
+
+    <rect x="198" y="100" width="130" height="54" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="263" y="122" fill="#f3f4f6" font-size="12" font-weight="600">langgraph dev</text>
+    <text x="263" y="140" fill="#9ca3af" font-size="10">localhost:2024</text>
+
+    <rect x="119" y="168" width="130" height="46" rx="8" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.6" />
+    <text x="184" y="196" fill="#e96a45" font-size="12" font-weight="600">langgraph deploy</text>
+
+    <!-- cloud steps -->
+    <rect x="456" y="100" width="108" height="54" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="510" y="122" fill="#f3f4f6" font-size="12" font-weight="600">Upload</text>
+    <text x="510" y="140" fill="#9ca3af" font-size="10">source archive</text>
+
+    <rect x="580" y="100" width="108" height="54" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="634" y="122" fill="#f3f4f6" font-size="12" font-weight="600">Docker build</text>
+    <text x="634" y="140" fill="#9ca3af" font-size="10">trên cloud</text>
+
+    <rect x="704" y="100" width="96" height="54" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="752" y="122" fill="#f3f4f6" font-size="12" font-weight="600">Container</text>
+    <text x="752" y="140" fill="#9ca3af" font-size="10">deployed</text>
+
+    <rect x="520" y="168" width="220" height="46" rx="8" fill="#2e2e2e" stroke="#404040" />
+    <text x="630" y="188" fill="#f3f4f6" font-size="12" font-weight="600">Deployment URL + Studio</text>
+    <text x="630" y="204" fill="#9ca3af" font-size="10">tutor-&lt;hash&gt;.us.langgraph.app</text>
+  </g>
+
+  <!-- arrows -->
+  <line x1="170" y1="127" x2="191" y2="127" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="263" y1="154" x2="215" y2="166" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="249" y1="191" x2="449" y2="135" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="564" y1="127" x2="573" y2="127" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="688" y1="127" x2="697" y2="127" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="752" y1="154" x2="700" y2="168" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <text x="420" y="262" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Test bằng langgraph dev trước, rồi deploy; sau đó kiểm tra lại Agent trên cloud bằng Studio.
+  </text>
+</svg>
