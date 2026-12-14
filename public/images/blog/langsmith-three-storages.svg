@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    3 loại Storage trong LangGraph Deployment
+  </text>
+
+  <!-- Agent -->
+  <rect x="300" y="56" width="240" height="48" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+  <text x="420" y="85" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">LangGraph Agent</text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Checkpointer -->
+    <rect x="24" y="150" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="149" y="176" fill="#f3f4f6" font-size="13" font-weight="600">Checkpointer</text>
+    <text x="149" y="196" fill="#e96a45" font-size="11">Short-term · theo thread_id</text>
+    <text x="149" y="218" fill="#9ca3af" font-size="10">State sau mỗi superstep</text>
+    <text x="149" y="234" fill="#9ca3af" font-size="10">Resume khi container lỗi</text>
+    <text x="149" y="256" fill="#9ca3af" font-size="10">PostgreSQL</text>
+
+    <!-- Store -->
+    <rect x="295" y="150" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="420" y="176" fill="#f3f4f6" font-size="13" font-weight="600">Store</text>
+    <text x="420" y="196" fill="#e96a45" font-size="11">Long-term · namespace + key</text>
+    <text x="420" y="218" fill="#9ca3af" font-size="10">Dùng chung giữa các threads</text>
+    <text x="420" y="234" fill="#9ca3af" font-size="10">Profile, preferences, knowledge</text>
+    <text x="420" y="256" fill="#9ca3af" font-size="10">PostgreSQL</text>
+
+    <!-- Filesystem -->
+    <rect x="566" y="150" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="691" y="176" fill="#f3f4f6" font-size="13" font-weight="600">Filesystem</text>
+    <text x="691" y="196" fill="#e96a45" font-size="11">Container · file path</text>
+    <text x="691" y="218" fill="#9ca3af" font-size="10">Runtime writes mất khi thay container</text>
+    <text x="691" y="234" fill="#9ca3af" font-size="10">Prompt, config đóng gói trong image</text>
+    <text x="691" y="256" fill="#9ca3af" font-size="10">Docker Image</text>
+  </g>
+
+  <!-- Arrows -->
+  <line x1="360" y1="104" x2="190" y2="146" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="420" y1="104" x2="420" y2="146" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="480" y1="104" x2="650" y2="146" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <text x="420" y="316" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Checkpointer = memory riêng của thread · Store = memory dùng chung · Filesystem = file trong container
+  </text>
+</svg>

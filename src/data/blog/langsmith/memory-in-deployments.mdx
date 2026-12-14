@@ -1,0 +1,182 @@
+---
+title: "Memory in LangGraph Deployments"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph"
+  - "Checkpointer"
+  - "Store"
+  - "Python"
+date: "2027-01-09"
+thumbnailText: "LangSmith"
+description: "Checkpointer, Store và Filesystem trong LangGraph Deployment: phạm vi, độ bền dữ liệu, cách truy cập, durable execution và idempotency."
+---
+
+Trong LangGraph Deployment có **3 loại storage**, khác nhau ở cách lưu, phạm vi truy cập và việc dữ liệu có còn khi container lỗi hay deployment được cập nhật. Tóm gọn:
+
+> **Checkpointer** lưu trạng thái từng thread. **Store** lưu memory dùng chung giữa các thread. **Filesystem** lưu file trong container.
+
+![3 loại Storage trong LangGraph Deployment](/images/blog/langsmith-three-storages.svg)
+
+## 1. Ba loại Storage
+
+<StepSlider>
+
+<Step>
+
+**Checkpointer: short-term memory**
+
+Lưu state và message history của từng `thread_id`.
+
+- Mỗi thread có memory riêng
+- Lưu state sau mỗi superstep
+- Hỗ trợ resume khi container gặp lỗi
+- Thread mới bắt đầu với state mới
+
+</Step>
+
+<Step>
+
+**Store: long-term memory**
+
+Lưu dữ liệu lâu dài, chia sẻ giữa nhiều threads.
+
+- Không phụ thuộc `thread_id`
+- Truy cập bằng `namespace` và `key`
+- Nhiều threads đọc chung một memory
+- Phù hợp cho user preferences, profile, knowledge
+
+</Step>
+
+<Step>
+
+**Local Filesystem: container storage**
+
+Lưu file trực tiếp trong Docker container.
+
+- Đọc và ghi bằng Python file I/O
+- Các runs trên cùng container chia sẻ file
+- Runtime writes có thể mất khi container bị thay thế
+- Muốn cập nhật file đóng gói trong image phải build image mới
+
+</Step>
+
+</StepSlider>
+
+## 2. So sánh
+
+| Tiêu chí | Checkpointer | Store | Filesystem |
+| --- | --- | --- | --- |
+| Phạm vi | Deployment | Deployment | Container |
+| Mục đích | Thread state | Shared memory | File |
+| Thread mới | State mới | Đọc Store cũ | Tùy container |
+| Container lỗi | Có thể resume | Writes đã hoàn tất vẫn còn | Runtime writes mất |
+| Redeploy | Giữ nguyên | Giữ nguyên | Image mới thay thế |
+| Truy cập | `thread_id` | Namespace + key | File path |
+
+<Note>
+Checkpointer và Store dùng chung PostgreSQL database của deployment. Redeploy image không làm mất database, chỉ khi xóa deployment thì database của deployment đó mới bị xóa.
+</Note>
+
+## 3. Checkpointer hoạt động thế nào
+
+Ví dụ với `thread_001`:
+
+1. **Superstep 1:** User: "Hi, I'm Viet." → checkpoint saved
+2. **Superstep 2:** Assistant: "Hello Viet!" → checkpoint saved
+3. **Superstep 3:** User: "I'm learning LangGraph." → checkpoint saved
+4. **Container bị lỗi:** LangGraph khôi phục state từ checkpoint gần nhất và tiếp tục execution
+
+Checkpointer cung cấp **durable execution**, không chỉ lưu lịch sử chat.
+
+## 4. Store hoạt động thế nào
+
+Store lưu theo namespace, không theo thread:
+
+```python
+namespace = ("users", "viet")
+
+# Save memory
+store.put(
+    namespace,
+    "preferences",
+    {"language": "vi", "framework": "Next.js", "experience": "senior"},
+)
+
+# Read memory
+memory = store.get(namespace, "preferences")
+```
+
+Thread A và Thread B đều đọc được cùng memory `users/viet`.
+
+Về lỗi execution:
+
+- Store write đã hoàn tất thì vẫn tồn tại
+- Nếu node lỗi, node có thể chạy lại từ đầu
+- Các write trước khi lỗi có thể bị thực hiện lại
+
+<Warning>
+Vì node có thể chạy lại, hãy thiết kế **idempotency** để tránh ghi trùng hoặc tạo dữ liệu sai.
+</Warning>
+
+## 5. Truy cập Storage từ đâu
+
+| Storage | SDK Client bên ngoài | Graph Node bên trong |
+| --- | --- | --- |
+| Checkpointer | Read / Update | Automatic |
+| Store | Read / Write | Read / Write |
+| Filesystem | Không truy cập | Read / Write |
+
+**SDK Client** kết nối qua HTTP, cần authentication bằng LangSmith API key hoặc user token khi bật auth:
+
+```python
+# Checkpointer
+threads.get_state()
+threads.get_history()
+threads.update_state()
+
+# Store
+store.get_item()
+store.put_item()
+store.search_items()
+```
+
+**Graph Node:** Store được inject trực tiếp vào node dưới dạng Python object. Không cần HTTP hay authentication riêng vì node chạy bên trong deployment trust boundary.
+
+## 6. Ví dụ: AI Chatbot
+
+| Dữ liệu | Storage | Ví dụ |
+| --- | --- | --- |
+| Lịch sử hội thoại | Checkpointer | User vừa hỏi gì |
+| Trạng thái workflow | Checkpointer | Đang xử lý bước nào |
+| Thông tin user | Store | Tên, ngôn ngữ, preferences |
+| Kiến thức chung | Store | Knowledge, cấu hình |
+| Prompt templates | Filesystem | `instructions.md` |
+| Static configuration | Filesystem | JSON, YAML |
+
+## 7. Liên hệ với chatbot RAG
+
+Với chatbot RAG dùng Next.js, FastAPI, Weaviate và LangGraph:
+
+- **Checkpointer** (PostgreSQL): chat history và workflow state
+- **Store** (PostgreSQL): user memory có cấu trúc
+- **Filesystem** (Docker image): prompt, config
+- **Weaviate:** vector knowledge phục vụ semantic search và RAG
+
+Weaviate không thay thế LangGraph Store:
+
+- **Store:** dữ liệu có cấu trúc như preferences, profile, key-value memory
+- **Weaviate:** lưu và tìm kiếm vector cho semantic search
+- **Checkpointer:** trạng thái hội thoại và workflow
+
+Ba thành phần có mục đích khác nhau và phối hợp được trong cùng một Agent.
+
+## Takeaway
+
+1. Checkpointer = memory riêng của từng thread.
+2. Store = memory dùng chung giữa nhiều thread.
+3. Filesystem = file nằm trong container.
+4. **Durable Execution:** khôi phục và tiếp tục execution từ checkpoint.
+5. **Idempotency:** thao tác chạy lại không gây tác dụng phụ ngoài ý muốn.
+
+Khi thiết kế production Agent, đừng dùng một loại storage cho tất cả. Hãy chọn theo phạm vi chia sẻ dữ liệu, vòng đời dữ liệu và khả năng phục hồi khi deployment gặp sự cố.
