@@ -1,0 +1,315 @@
+---
+title: "Building a Multi-Tenant AI Tutor with Supabase"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Supabase"
+  - "Multi-tenancy"
+  - "Authentication"
+  - "Python"
+date: "2027-01-16"
+thumbnailText: "LangSmith"
+description: "Tích hợp Supabase Auth và LangGraph Auth vào Deep Tutor: JWT propagation, ownership, Store namespace isolation và test multi-tenant."
+---
+
+Bài này tích hợp Authentication và Authorization vào ứng dụng thực tế **Deep Tutor**, một AI Tutor đa người dùng (multi-tenant). Mỗi người dùng đăng ký/đăng nhập bằng email/password, có profile và conversation history riêng, chỉ truy cập assistants, threads và dữ liệu của chính mình. **Supabase Auth** xác thực người dùng, **LangGraph Auth** kiểm soát quyền truy cập.
+
+![Deep Tutor multi-tenant: JWT đi xuyên suốt hệ thống](/images/blog/langsmith-deep-tutor-multitenant.svg)
+
+## 1. Architecture
+
+| Component | Responsibility |
+| --- | --- |
+| Browser | Gửi request và lưu JWT |
+| App | Xử lý login, register, chat và resources |
+| LangGraph Agent Server | Xác thực JWT và kiểm soát quyền truy cập |
+| Supabase | Quản lý users, passwords và JWT |
+
+**Registration / Login:**
+
+1. Browser gửi email và password tới `/register` hoặc `/login`
+2. App gọi Supabase Auth để xác thực
+3. Supabase trả `access_token` (JWT)
+4. App dùng JWT cho các thao tác với LangGraph
+5. Browser lưu JWT cho các request sau
+
+**Chat flow:**
+
+1. Browser gửi `/chat` kèm `Authorization: Bearer <JWT>`
+2. App lấy JWT từ request header
+3. App tạo LangGraph SDK client với JWT
+4. Agent Server gọi authentication handler để xác thực token với Supabase
+5. Authorization handlers kiểm tra quyền truy cập
+6. Agent xử lý và trả streaming response
+
+App là proxy cho streaming response, còn Agent Server chịu trách nhiệm xác thực và phân quyền.
+
+## 2. Triển khai
+
+<StepSlider>
+
+<Step>
+
+**Supabase Auth: register và login**
+
+Trước đây Deep Tutor dùng dummy authentication: login chỉ kiểm tra email, không xác minh password, nên ai biết email người khác đều đăng nhập được. Giờ dùng Supabase Auth.
+
+**Register:** `POST /auth/v1/signup`
+
+```python
+response = await client.post(
+    f"{SUPABASE_URL}/auth/v1/signup",
+    json={
+        "email": req.email,
+        "password": req.password,
+    },
+    headers={
+        "apiKey": SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json",
+    },
+)
+```
+
+**Login:** `POST /auth/v1/token?grant_type=password`. Supabase xác minh email/password và trả JWT nếu hợp lệ. JWT này dùng cho mọi request tiếp theo.
+
+</Step>
+
+<Step>
+
+**`@auth.authenticate`**
+
+```python
+from langgraph_sdk import Auth
+import httpx
+import os
+
+auth = Auth()
+
+SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
+
+
+@auth.authenticate
+async def get_current_user(
+    authorization: str | None,
+) -> Auth.types.MinimalUserDict:
+    if not authorization:
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Missing token",
+        )
+
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer":
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Invalid scheme",
+        )
+
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"{SUPABASE_URL}/auth/v1/user",
+            headers={
+                "Authorization": authorization,
+                "apiKey": SUPABASE_SECRET_KEY,
+            },
+        )
+        response.raise_for_status()
+        user = response.json()
+
+    return {
+        "identity": user["id"],
+        "email": user["email"],
+        "is_authenticated": True,
+    }
+```
+
+Handler nhận JWT, kiểm tra Bearer scheme, gọi Supabase `/auth/v1/user` và dùng UUID của Supabase làm `identity`. Token không hợp lệ hoặc đã bị thu hồi thì trả HTTP 401.
+
+<Note>
+Gọi Supabase ở mỗi request tạo thêm latency, nhưng phát hiện được token bị revoke ngay ở lần xác thực kế tiếp.
+</Note>
+
+</Step>
+
+<Step>
+
+**`@auth.on`: ownership**
+
+```python
+@auth.on
+async def add_owner(ctx: Auth.types.AuthContext, value: dict):
+    filters = {"owner": ctx.user.identity}
+
+    metadata = value.setdefault("metadata", {})
+    metadata.update(filters)
+
+    return filters
+```
+
+- **Ownership stamping:** khi tạo hoặc cập nhật resource, thêm `metadata.owner = "user-uuid"`
+- **Ownership filtering:** khi truy vấn, trả filter `{"owner": ctx.user.identity}`
+
+Nhờ đó mỗi user chỉ thấy assistants và threads của mình.
+
+</Step>
+
+<Step>
+
+**`@auth.on.store()`: Store namespace isolation**
+
+Deep Tutor lưu profile và sessions trong LangGraph Store, ví dụ namespace `("jane@example_com",)`. Trước đây client nào biết namespace đều truy cập được. Giờ kiểm tra bằng `@auth.on.store()`:
+
+```python
+def email_to_namespace(email: str) -> str:
+    return email.replace(".", "_")
+
+
+@auth.on.store()
+async def on_store(ctx: Auth.types.AuthContext, value: dict):
+    expected = email_to_namespace(ctx.user["email"])
+    namespace = value["namespace"]
+
+    assert namespace[0] == expected, "Not authorized"
+```
+
+Lấy email từ authenticated user, đổi thành namespace, so sánh với namespace được request, và từ chối nếu không khớp.
+
+Supabase dùng UUID làm identity, còn Deep Tutor vẫn dùng namespace suy ra từ email. `@auth.on.store()` là cầu nối giữa hai cơ chế định danh này.
+
+</Step>
+
+<Step>
+
+**JWT qua LangGraph SDK**
+
+`create_client()` nhận JWT tùy chọn:
+
+```python
+def create_client(deployment_url: str, jwt: str | None = None):
+    if jwt:
+        return get_client(
+            url=deployment_url,
+            headers={"Authorization": f"Bearer {jwt}"},
+        )
+
+    api_key = os.environ.get("LANGSMITH_API_KEY", "")
+    return get_client(url=deployment_url, api_key=api_key)
+```
+
+Có JWT thì dùng Bearer token, không có thì fallback sang LangSmith API key (theo ví dụ của bài học). Ở App, `/chat` và `/resources` lấy JWT từ Authorization header rồi truyền vào SDK client.
+
+</Step>
+
+<Step>
+
+**JWT phía browser**
+
+```javascript
+let state = {
+  studentName: null,
+  email: null,
+  jwt: null,
+  started: false,
+  sessions: [],
+};
+
+function authHeaders() {
+  return state.jwt ? { Authorization: `Bearer ${state.jwt}` } : {};
+}
+```
+
+Sau khi login:
+
+```javascript
+const data = await res.json();
+
+state.jwt = data.jwt;
+state.sessions = data.sessions;
+
+saveState();
+```
+
+Khi gửi chat:
+
+```javascript
+await fetch("/chat", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    ...authHeaders(),
+  },
+  body: JSON.stringify({
+    // chat payload
+  }),
+});
+```
+
+JWT lưu trong `localStorage` nên giữ đăng nhập khi refresh trang. Khi logout phải xóa JWT khỏi client state và `localStorage`.
+
+</Step>
+
+<Step>
+
+**Đăng ký auth trong `langgraph.json`**
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "tutor": "./agent/agent.py:graph"
+  },
+  "http": {
+    "app": "./ui/app.py:app"
+  },
+  "auth": {
+    "path": "./auth.py:auth"
+  },
+  "env": ".env"
+}
+```
+
+Khối `auth.path` là nơi khai báo authentication handler cho deployment.
+
+</Step>
+
+</StepSlider>
+
+## 3. Các file thay đổi
+
+| File | Responsibility |
+| --- | --- |
+| `auth.py` | Supabase JWT validation, ownership và Store authorization |
+| `langgraph.json` | Đăng ký authentication handler |
+| `ui/agent_client.py` | Tạo SDK client hỗ trợ JWT |
+| `ui/app.py` | Xử lý register, login, chat và resources |
+| `ui/index.html` | Login form, register form và quản lý JWT |
+
+Mỗi file một trách nhiệm, tách biệt authentication, authorization và application logic.
+
+## 4. Test multi-tenant isolation
+
+```bash
+cd python/m5/l5
+
+cp .env.example .env
+
+uv run langgraph dev --no-browser
+```
+
+1. **Register User A:** đăng ký, kiểm tra profile được lưu trong Store, gửi vài tin nhắn cho AI Tutor
+2. **Login lại:** logout, login lại User A, profile và conversation history vẫn còn
+3. **Register User B:** mở trình duyệt ẩn danh, đăng ký tài khoản khác, history ban đầu trống, tab Resources chỉ hiện assistants và threads của User B
+
+Kết quả mong đợi: User A và User B hoàn toàn độc lập về dữ liệu.
+
+## Takeaway
+
+1. **Authentication:** Supabase xác minh danh tính qua JWT.
+2. **Authorization:** `@auth.on` kiểm soát quyền truy cập assistants và threads.
+3. **Ownership:** metadata `owner` cho biết resource thuộc user nào.
+4. **Store isolation:** `@auth.on.store()` kiểm tra namespace trước khi cho truy cập.
+5. **JWT propagation:** mọi request từ Browser qua App tới Agent Server đều mang JWT tương ứng.
+6. **Multi-tenancy:** mỗi user có profile, sessions và conversation history riêng.
+
+Production AI Agent không chỉ là graph và LLM. Supabase quản lý danh tính và xác thực, LangGraph quản lý quyền truy cập vào tài nguyên của Agent. Đây là nền tảng để xây ứng dụng AI Agent đa người dùng an toàn và dễ mở rộng.
