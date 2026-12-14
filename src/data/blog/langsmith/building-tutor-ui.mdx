@@ -1,0 +1,196 @@
+---
+title: "Building a Tutor UI with LangGraph SDK"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph SDK"
+  - "FastAPI"
+  - "Streaming"
+  - "Python"
+date: "2027-01-07"
+thumbnailText: "LangSmith"
+description: "Xây giao diện chat cho LangGraph Agent đã deploy bằng Server Proxy Pattern: create_client, session theo module, streaming và endpoint /chat."
+---
+
+Bài này xây giao diện chat thực tế cho một LangGraph Agent đã deploy. Thay vì gọi Agent trực tiếp từ browser, ứng dụng dùng **Server Proxy Pattern**:
+
+- Browser gửi request tới backend
+- Backend dùng LangGraph SDK để giao tiếp với Agent
+- Agent xử lý message và gọi LLM
+- Backend stream kết quả về browser
+
+UI và Agent được deploy chung trong một deployment, không cần chạy thêm server độc lập.
+
+![Server Proxy Pattern](/images/blog/langsmith-server-proxy-pattern.svg)
+
+## 1. Architecture
+
+| Thành phần | Vai trò |
+| --- | --- |
+| Browser (`index.html`) | Gửi `POST /chat` |
+| FastAPI / Hono (`app.py` / `app.ts`) | Dùng LangGraph SDK |
+| LangGraph Agent (`agent.py` / `agent.ts`) | Xử lý message |
+| LLM Provider | Sinh response |
+
+Browser không cần biết cách kết nối trực tiếp với LangGraph. Backend chịu trách nhiệm quản lý kết nối và stream dữ liệu.
+
+## 2. Xây dựng từng phần
+
+<StepSlider>
+
+<Step>
+
+**Registration và session management**
+
+Tutor UI có hai chế độ:
+
+- **Register:** đăng ký lần đầu với first name, last name, email và course goals
+- **Log in:** khôi phục session đã có qua email
+
+Khi đăng ký, hệ thống tạo một Assistant và một Thread cho mỗi module.
+
+**`create_client()`**
+
+```python
+def create_client(deployment_url: str):
+    api_key = os.environ.get("DEEP_TUTOR_API_KEY", "")
+    return get_client(url=deployment_url, api_key=api_key)
+```
+
+- `deployment_url`: URL của LangGraph deployment
+- `DEEP_TUTOR_API_KEY`: API key lấy từ environment variable
+- `get_client()`: tạo client tương tác với LangGraph API
+
+`DEEP_TUTOR_API_KEY` cùng giá trị với `LANGSMITH_API_KEY` nhưng đặt tên khác để tránh xung đột với reserved environment variables.
+
+</Step>
+
+<Step>
+
+**`create_student_sessions()`**
+
+Phần quan trọng nhất của registration flow:
+
+```python
+for module in MODULES:
+    assistant = await client.assistants.create(
+        graph_id="tutor",
+        name=f"{student_name} — {module['id']}",
+        context={
+            "module_id": module["id"],
+            "store_namespace": namespace,
+        },
+    )
+    thread = await client.threads.create()
+```
+
+| Thành phần | Vai trò |
+| --- | --- |
+| Assistant | Cấu hình Agent cho module |
+| Thread | Lưu lịch sử conversation |
+| `module_id` | Module đang học |
+| `store_namespace` | Namespace dữ liệu của student |
+
+Ví dụ với một student: Module 1 có `assistant_id_1` và `thread_id_1`, Module 2 có `assistant_id_2` và `thread_id_2`, Module 3 có `assistant_id_3` và `thread_id_3`. Mỗi module có Assistant và Thread riêng.
+
+`assistant_id` và `thread_id` được lưu trong `localStorage` để browser dùng cho các request sau.
+
+</Step>
+
+<Step>
+
+**Streaming responses**
+
+Hệ thống dùng `stream_mode="messages-tuple"`. Mỗi event là một tuple:
+
+```python
+(message_chunk, metadata)
+```
+
+- `message_chunk`: nội dung mới được generate
+- `metadata`: thông tin về node và invocation
+
+Lọc nội dung cần hiển thị, chỉ lấy `AIMessageChunk` và bỏ qua tool calls, tool results:
+
+```python
+if event.event != "messages":
+    continue
+
+message_chunk, metadata = event.data
+if message_chunk.get("type") != "AIMessageChunk":
+    continue
+```
+
+Normalize content, vì một số LLM trả về list thay vì string:
+
+```python
+content = message_chunk.get("content", "")
+if isinstance(content, list):
+    content = "".join(
+        b.get("text", "")
+        for b in content
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
+if content:
+    yield content
+```
+
+Normalize giúp frontend luôn nhận text thống nhất.
+
+</Step>
+
+<Step>
+
+**Endpoint `/chat`**
+
+```python
+@app.post("/chat")
+async def chat(request: Request, req: ChatRequest):
+    client = get_cached_client(get_deployment_url(request))
+    return StreamingResponse(
+        stream_response(
+            client,
+            req.thread_id,
+            req.assistant_id,
+            req.message,
+        ),
+        media_type="text/plain",
+    )
+```
+
+| Field | Ý nghĩa |
+| --- | --- |
+| `thread_id` | Conversation hiện tại |
+| `assistant_id` | Assistant cần dùng |
+| `message` | Nội dung người dùng gửi |
+
+`StreamingResponse` cho frontend nhận token liên tục thay vì chờ Agent trả lời xong.
+
+<Note>
+Deployment URL do backend xác định từ request headers, browser không cần gửi URL này lên.
+</Note>
+
+</Step>
+
+</StepSlider>
+
+## 3. Khái niệm cần nhớ
+
+| Concept | Ý nghĩa |
+| --- | --- |
+| Server Proxy Pattern | Browser → Backend → LangGraph |
+| LangGraph SDK | Giao tiếp với deployed Agent |
+| Assistant | Phiên bản cấu hình của Agent |
+| Thread | Quản lý conversation history |
+| `localStorage` | Lưu session identifiers phía browser |
+| `messages-tuple` | Stream từng message chunk |
+| `AIMessageChunk` | Nội dung phản hồi của Agent |
+| `StreamingResponse` | Stream dữ liệu từ backend về browser |
+
+## Takeaway
+
+1. **Tách biệt frontend và Agent:** browser chỉ giao tiếp với backend proxy.
+2. **Session theo module:** mỗi module có Assistant và Thread riêng.
+3. **Streaming end-to-end:** backend nhận token qua LangGraph SDK và stream thẳng về browser.
+
+Kiến trúc này hữu ích cho chatbot production cần quản lý nhiều người dùng, nhiều conversation và nhiều cấu hình Agent. Nó cũng áp dụng được cho chatbot Next.js + FastAPI: backend đóng vai proxy, quản lý thread và stream response, còn Agent có thể kết hợp RAG (ví dụ Weaviate) và function calling để truy vấn thông tin sản phẩm.
