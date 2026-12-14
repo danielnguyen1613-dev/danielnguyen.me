@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 360" width="840" height="360">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="360" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Memory trong Deep Agent (deep_tutor)
+  </text>
+
+  <!-- Agent -->
+  <rect x="290" y="56" width="260" height="52" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+  <text x="420" y="78" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Deep Agent</text>
+  <text x="420" y="96" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">create_deep_agent(memory, skills, backend)</text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Checkpointer -->
+    <rect x="24" y="156" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="149" y="182" fill="#f3f4f6" font-size="13" font-weight="600">Checkpointer</text>
+    <text x="149" y="202" fill="#e96a45" font-size="11">Remembers the conversation</text>
+    <text x="149" y="226" fill="#9ca3af" font-size="10">Conversation state</text>
+    <text x="149" y="242" fill="#9ca3af" font-size="10">Phạm vi: theo thread</text>
+    <text x="149" y="262" fill="#9ca3af" font-size="10">Truy cập: tự động</text>
+
+    <!-- Store -->
+    <rect x="295" y="156" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="420" y="182" fill="#f3f4f6" font-size="13" font-weight="600">Store</text>
+    <text x="420" y="202" fill="#e96a45" font-size="11">Remembers the user</text>
+    <text x="420" y="226" fill="#9ca3af" font-size="10">Profile, goals, sessions</text>
+    <text x="420" y="242" fill="#9ca3af" font-size="10">Phạm vi: toàn deployment</text>
+    <text x="420" y="262" fill="#9ca3af" font-size="10">Truy cập: runtime.store</text>
+
+    <!-- Filesystem -->
+    <rect x="566" y="156" width="250" height="132" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="691" y="182" fill="#f3f4f6" font-size="13" font-weight="600">Filesystem</text>
+    <text x="691" y="202" fill="#e96a45" font-size="11">Provides knowledge</text>
+    <text x="691" y="226" fill="#9ca3af" font-size="10">AGENTS.md · skills/</text>
+    <text x="691" y="242" fill="#9ca3af" font-size="10">Phạm vi: container</text>
+    <text x="691" y="262" fill="#9ca3af" font-size="10">Truy cập: backend tools</text>
+  </g>
+
+  <line x1="360" y1="108" x2="190" y2="152" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="420" y1="108" x2="420" y2="152" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+  <line x1="480" y1="108" x2="650" y2="152" stroke="#e96a45" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <text x="420" y="326" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Checkpointer nhớ cuộc hội thoại · Store nhớ người dùng · Filesystem cung cấp kiến thức và hướng dẫn.
+  </text>
+</svg>

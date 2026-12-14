@@ -1,0 +1,207 @@
+---
+title: "Memory in Deep Agents"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Deep Agents"
+  - "Memory"
+  - "Backends"
+  - "Python"
+date: "2027-01-11"
+thumbnailText: "LangSmith"
+description: "Checkpointer, Store và Filesystem trong Deep Agent deep_tutor: profile trong Store, MemoryMiddleware, SkillsMiddleware, backends và permissions."
+---
+
+Trong Deep Agents, memory chia thành 3 loại, mỗi loại một nhiệm vụ:
+
+| Storage | Lưu trữ | Phạm vi |
+| --- | --- | --- |
+| Checkpointer | Conversation state | Theo thread |
+| Store | User profile, goals, sessions | Toàn deployment |
+| Local Filesystem | Skills, `AGENTS.md`, lesson content | Container |
+
+**Memory không chỉ là lưu lịch sử hội thoại.** Nó còn giúp Agent nhớ thông tin người dùng và truy cập kiến thức ngoài conversation.
+
+![Memory trong Deep Agent deep_tutor](/images/blog/langsmith-deep-agents-memory.svg)
+
+## 1. Các loại memory trong `deep_tutor`
+
+<StepSlider>
+
+<Step>
+
+**Store: long-term memory**
+
+Store lưu dữ liệu lâu dài, truy cập được qua nhiều thread và container. Mỗi student có một profile:
+
+```python
+await client.store.put_item(
+    (namespace,),
+    key="profile",
+    value={
+        "first_name": "John",
+        "last_name": "Doe",
+        "email": "john@example.com",
+        "goals": "Learn Python and AI Agents",
+    },
+)
+```
+
+Luồng: student register/login → Store lưu profile và sessions → Agent đọc profile ở mỗi model call → Dynamic Prompt chứa thông tin user mới nhất.
+
+```python
+item = request.runtime.store.get((store_namespace,), key="profile")
+
+if item:
+    profile = item.value
+    student_name = profile.get("first_name")
+    goals = profile.get("goals")
+```
+
+- Store được inject trực tiếp vào Agent runtime
+- Không cần gọi HTTP API
+- Không cần authentication riêng khi Agent đã ở trong trust boundary của deployment
+- Profile được đọc lại ở mỗi model call, nên dữ liệu cập nhật luôn được dùng
+
+</Step>
+
+<Step>
+
+**Filesystem: knowledge và skills**
+
+Deep Agents lưu file hướng dẫn và kiến thức trong filesystem:
+
+```text
+deep_tutor/
+├── AGENTS.md
+└── skills/
+    ├── python/
+    │   ├── SKILL.md
+    │   └── information.md
+    ├── react/
+    │   ├── SKILL.md
+    │   └── information.md
+    └── langgraph/
+        ├── SKILL.md
+        └── information.md
+```
+
+**MemoryMiddleware (`AGENTS.md`)**
+
+```python
+graph = create_deep_agent(memory=["/AGENTS.md"])
+```
+
+Đọc `AGENTS.md`, đưa vào system prompt, load một lần mỗi thread và tái sử dụng ở các lượt sau. Dùng cho personality, global instructions, coding conventions và quy tắc hoạt động chung.
+
+**SkillsMiddleware (`SKILL.md`)**
+
+```python
+graph = create_deep_agent(skills=["/skills/"])
+```
+
+1. Agent liệt kê các thư mục Skills
+2. Đọc metadata và description của từng `SKILL.md`
+3. Đưa tên và mô tả Skills vào system prompt
+4. Khi cần, Agent gọi `read_file`
+5. Nội dung đầy đủ được load vào conversation context
+
+Đây là **Progressive Disclosure**: chỉ đọc nội dung cần thiết khi có nhu cầu, tiết kiệm token.
+
+</Step>
+
+<Step>
+
+**Backend abstraction**
+
+`BackendProtocol` thống nhất cách thao tác với filesystem:
+
+| Backend | Storage thực tế | Scope |
+| --- | --- | --- |
+| `FilesystemBackend` | Local filesystem | Container |
+| `StoreBackend` | LangGraph Store | Deployment |
+| `StateBackend` | Agent state / Checkpointer | Thread |
+
+```python
+backend = FilesystemBackend(
+    root_dir=Path(__file__).parent.parent,
+    virtual_mode=True,
+)
+
+graph = create_deep_agent(
+    model=model,
+    backend=backend,
+    memory=["/AGENTS.md"],
+    skills=["/skills/"],
+)
+```
+
+Với `virtual_mode=True`, `/skills/` được ánh xạ vào `deep_tutor/skills/`, Agent thao tác qua virtual paths và không cần biết đường dẫn vật lý.
+
+Persistence khi redeploy:
+
+| Backend | Redeployment |
+| --- | --- |
+| `FilesystemBackend` | Không đảm bảo giữ dữ liệu ghi runtime |
+| `StoreBackend` | Có |
+| `StateBackend` | Có, trong phạm vi thread và cấu hình persistence |
+
+<Warning>
+Filesystem phù hợp với dữ liệu read-only đóng gói trong Docker image. Đừng dùng local filesystem để lưu dữ liệu quan trọng cần tồn tại qua nhiều lần redeploy.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Permissions**
+
+Giới hạn quyền ghi của Agent:
+
+```python
+permissions=[
+    FilesystemPermission(
+        operations=["write"],
+        paths=["/skills/**"],
+        mode="deny",
+    )
+]
+```
+
+Agent đọc được Skills nhưng không sửa được, giúp bảo vệ kiến thức và hướng dẫn gốc.
+
+</Step>
+
+</StepSlider>
+
+## 2. So sánh 3 loại Memory
+
+| Tiêu chí | Checkpointer | Store | Filesystem |
+| --- | --- | --- | --- |
+| Lưu conversation | Có | Không | Không |
+| Lưu user profile | Không phù hợp | Có | Có thể |
+| Lưu knowledge | Không phù hợp | Có thể | Có |
+| Chia sẻ giữa threads | Không | Có | Có |
+| Persistence | Có | Có | Phụ thuộc backend |
+| Agent truy cập | Tự động | Runtime | Backend tools |
+
+## 3. Khi nào dùng loại nào
+
+Với một AI Assistant ghi nhớ người dùng:
+
+- **Checkpointer:** nhớ nội dung cuộc hội thoại hiện tại
+- **Store:** nhớ tên, sở thích, mục tiêu và thông tin cá nhân được phép lưu
+- **Filesystem / Skills:** cung cấp kiến thức, quy trình và hướng dẫn chuyên môn
+
+> Checkpointer remembers the conversation. Store remembers the user. Filesystem provides knowledge and instructions.
+
+## Takeaway
+
+1. Checkpointer tự động quản lý conversation state.
+2. Store lưu dữ liệu lâu dài, dùng chung giữa nhiều threads.
+3. Dynamic Prompt cho phép Agent lấy dữ liệu mới nhất từ Store.
+4. `AGENTS.md` chứa global instructions, được MemoryMiddleware đưa vào system prompt.
+5. Skills dùng Progressive Disclosure để tránh load toàn bộ nội dung vào prompt.
+6. `BackendProtocol` cho phép đổi nơi lưu trữ mà không đổi cách Agent thao tác với file.
+
+Với kiến trúc RAG: Store lưu user profile và long-term memory, Vector Database như Weaviate lưu embeddings cho semantic retrieval, Skills cung cấp quy trình và kiến thức chuyên môn. Ba thành phần giải quyết ba vấn đề khác nhau, đừng xem chúng là một loại memory duy nhất.
