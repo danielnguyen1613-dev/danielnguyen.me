@@ -1,0 +1,173 @@
+---
+title: "Built-in and Custom Routes"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Agent Server"
+  - "Custom Routes"
+  - "FastAPI"
+  - "Python"
+date: "2027-01-08"
+thumbnailText: "LangSmith"
+description: "Built-in Routes của LangSmith Agent Server, Custom Routes qua http.app và cách Custom Routes gọi lại Agent trong cùng deployment."
+---
+
+Khi deploy ứng dụng LangGraph lên **LangSmith Agent Server**, hệ thống tự cung cấp một HTTP API để quản lý agent (**Built-in Routes**). Bạn cũng có thể thêm API riêng (**Custom Routes**) cho chức năng của ứng dụng. Cả hai chạy trên cùng một deployment URL, không cần backend server riêng.
+
+![Built-in Routes và Custom Routes trên cùng một Deployment](/images/blog/langsmith-builtin-custom-routes.svg)
+
+## 1. Built-in Routes
+
+Agent Server cung cấp hơn 30 HTTP endpoints, chia theo nhóm:
+
+| Route | Chức năng |
+| --- | --- |
+| `/runs/*` | Khởi chạy và quản lý agent runs |
+| `/threads/*` | Quản lý conversation threads và checkpoints |
+| `/assistants/*` | CRUD assistants |
+| `/store/*` | Đọc và ghi memory dạng key-value |
+| `/mcp/*` | Quản lý tài nguyên Model Context Protocol |
+| `/ok` | Health check |
+| `/info` | Thông tin deployment |
+| `/docs` | Swagger API documentation |
+| `/auth/*` | Authentication |
+
+Khi dùng LangGraph SDK, SDK tự gửi HTTP requests tới các route tương ứng:
+
+```python
+from langgraph_sdk import get_client
+
+client = get_client(url="http://localhost:2024")
+
+# Tạo thread
+thread = await client.threads.create()
+
+# Lấy danh sách assistants
+assistants = await client.assistants.search()
+
+# Chạy agent
+result = await client.runs.create(
+    thread["thread_id"],
+    "tutor",
+    input={"messages": [{"role": "user", "content": "Hello"}]},
+)
+```
+
+Swagger hiển thị toàn bộ endpoints, request schema và response schema tại:
+
+```text
+# Local
+http://localhost:2024/docs
+
+# Production
+{deployment-url}/docs
+```
+
+## 2. Custom Routes
+
+Bạn tích hợp web application riêng vào Agent Server qua thuộc tính `http.app` trong `langgraph.json`:
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "tutor": "./agent/agent.py:graph"
+  },
+  "http": {
+    "app": "./ui/app.py:app"
+  },
+  "env": "../.env"
+}
+```
+
+- `graphs`: đăng ký LangGraph agent
+- `http.app`: đăng ký web application chứa Custom Routes
+- `env`: đường dẫn file environment variables
+
+Framework hỗ trợ: **Python** dùng Starlette (có thể dùng FastAPI), **JavaScript/TypeScript** dùng Hono.
+
+### Ví dụ: Custom Routes của Tutor Agent
+
+| Endpoint | Method | Chức năng |
+| --- | --- | --- |
+| `/` | GET | Trả về `index.html` |
+| `/modules` | GET | Lấy danh sách khóa học |
+| `/register` | POST | Đăng ký student, tạo assistant và thread |
+| `/login` | POST | Tìm student theo email |
+| `/chat` | POST | Gửi message và stream response từ agent |
+| `/resources` | GET | Lấy danh sách assistants và threads để debug |
+
+Nhờ Custom Routes, Tutor UI được serve trực tiếp từ deployment, không cần frontend/backend server riêng.
+
+## 3. Calling Back into the Deployment
+
+Custom Routes cần gọi lại Agent đang chạy trong cùng deployment. Ví dụ `POST /chat` phải gọi agent xử lý và trả kết quả streaming. Có hai cách:
+
+<StepSlider>
+
+<Step>
+
+**Cách 1: Dùng deployment URL**
+
+Tutor server lấy deployment URL từ HTTP request headers, khởi tạo LangGraph SDK client rồi gọi lại Agent Server.
+
+```text
+Client → POST /chat → Custom Route (FastAPI)
+  → Get Deployment URL → LangGraph SDK Client
+  → Agent Server → Tutor Agent
+  → Streaming Response → Client
+```
+
+**Ưu điểm:**
+
+- Hoạt động được cả với standalone server
+- Dùng LangGraph SDK quen thuộc
+
+**Nhược điểm:**
+
+- Phải xác định deployment URL từ HTTP request
+- Thêm một bước gọi HTTP nội bộ
+
+</Step>
+
+<Step>
+
+**Cách 2: Internal Loopback Client**
+
+Dùng internal loopback client để gọi agent trực tiếp bên trong deployment.
+
+**Ưu điểm:**
+
+- Không cần xác định deployment URL
+- Phù hợp khi Custom Routes và Agent Server cùng deployment
+
+Đây là lựa chọn đáng cân nhắc cho ứng dụng thực tế, và là chủ đề của bài tiếp theo.
+
+</Step>
+
+</StepSlider>
+
+## 4. Khi nào dùng loại route nào
+
+| Use case | Giải pháp |
+| --- | --- |
+| Quản lý conversation | Built-in `/threads` |
+| Chạy agent | Built-in `/runs` |
+| Quản lý assistants | Built-in `/assistants` |
+| Quản lý long-term memory | Built-in `/store` |
+| Đăng ký người dùng | Custom `/register` |
+| Login | Custom `/login` |
+| Business API | Custom Routes |
+| Serve Tutor UI | Custom Routes |
+
+## Takeaway
+
+1. **Built-in Routes:** LangSmith tự cung cấp API cho runs, threads, assistants và store.
+2. **Custom Routes:** tích hợp REST API hoặc web app riêng vào deployment.
+3. **`http.app`:** cấu hình đăng ký Custom Routes trong `langgraph.json`.
+4. **`/docs`:** Swagger hiển thị cả Built-in và Custom Routes.
+5. **Internal communication:** Custom Routes gọi lại agent qua deployment URL hoặc internal loopback client.
+
+LangSmith Agent Server không chỉ chạy LangGraph Agent mà còn mở rộng được thành một backend hoàn chỉnh qua Custom Routes, gom agent, API và giao diện ứng dụng vào cùng một deployment.
+
+Bài tiếp theo nên tìm hiểu: thiết kế Custom Routes trong FastAPI và dùng Internal Loopback Client để gọi LangGraph Agent mà không cần deployment URL.
