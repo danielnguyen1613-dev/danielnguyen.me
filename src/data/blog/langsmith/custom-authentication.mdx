@@ -1,0 +1,189 @@
+---
+title: "Custom Authentication"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Authentication"
+  - "LangGraph"
+  - "Agent Server"
+  - "Python"
+date: "2027-01-13"
+thumbnailText: "LangSmith"
+description: "Tự triển khai xác thực trong LangGraph Agent Server bằng @auth.authenticate: Bearer token, HTTP 401, langgraph_auth_user và các lưu ý."
+---
+
+Bài này hướng dẫn tự triển khai xác thực (Custom Authentication) cho LangGraph Agent Server bằng `@auth.authenticate`, thay cơ chế mặc định bằng logic kiểm tra token do ứng dụng tự quản lý.
+
+**Authentication (AuthN)** là xác minh danh tính. Ví dụ: `alice-token` → `user1`, `bob-token` → `user2`, token không hợp lệ → HTTP 401. Nó chỉ xác định người dùng là ai, chưa quyết định họ được xem dữ liệu nào.
+
+![Custom Authentication với @auth.authenticate](/images/blog/langsmith-custom-authentication.svg)
+
+## 1. Triển khai Custom Authentication
+
+<StepSlider>
+
+<Step>
+
+**Viết `auth.py`**
+
+```python
+from langgraph_sdk import Auth
+
+VALID_TOKENS = {
+    "alice-token": {"id": "user1", "name": "Alice"},
+    "bob-token": {"id": "user2", "name": "Bob"},
+}
+
+auth = Auth()
+
+@auth.authenticate
+async def get_current_user(
+    authorization: str | None,
+) -> Auth.types.MinimalUserDict:
+    if not authorization:
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Missing token",
+        )
+
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or token not in VALID_TOKENS:
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Invalid token",
+        )
+
+    user_data = VALID_TOKENS[token]
+    return {"identity": user_data["id"]}
+```
+
+Luồng xử lý: nhận `Authorization` header → tách Bearer token → kiểm tra hợp lệ → không hợp lệ thì HTTP 401 → hợp lệ thì trả user có `identity`.
+
+<Warning>
+`VALID_TOKENS` chỉ là dữ liệu giả lập cho bài học. Không hardcode token trong production.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Đăng ký trong `langgraph.json`**
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "./agent/graph.py:graph"
+  },
+  "auth": {
+    "path": "./auth.py:auth"
+  },
+  "env": ".env"
+}
+```
+
+`path` có cú pháp `file_path:object_name`: file chứa `Auth` instance và tên instance tạo bằng `Auth()`. Khi khởi động server, LangGraph tự đăng ký authentication handler.
+
+</Step>
+
+<Step>
+
+**Truy cập user trong Graph Node**
+
+User trả về từ `@auth.authenticate` được lưu tại `config["configurable"]["langgraph_auth_user"]`:
+
+```python
+def chat(state: MessagesState, config: RunnableConfig):
+    user = config["configurable"].get("langgraph_auth_user", {})
+    identity = user.get("identity", "unknown")
+    last = state["messages"][-1].content
+
+    return {"messages": [AIMessage(content=f"[{identity}] {last}")]}
+```
+
+Kết quả: `[user1] Hello from Alice!`, chứng minh authenticated user được truyền vào graph trong mỗi request.
+
+Cách khác dùng Runtime (Python):
+
+```python
+from langgraph.runtime import Runtime
+
+def chat(state: MessagesState, runtime: Runtime):
+    user = runtime.server_info.user if runtime.server_info else None
+    identity = user.identity if user else "unknown"
+```
+
+| Cách | Đặc điểm |
+| --- | --- |
+| `config` | Cách truyền thống, hỗ trợ nhiều node signature |
+| `runtime.server_info.user` | Cách mới hơn, truy cập bằng attribute |
+
+- `runtime.server_info` có thể là `None` khi chạy graph bên ngoài LangSmith Agent Server
+- TypeScript dùng `config.configurable.langgraph_auth_user`, chưa có Runtime tương đương
+
+</Step>
+
+</StepSlider>
+
+## 2. Kiểm tra Authentication
+
+| User | Token | Kết quả |
+| --- | --- | --- |
+| Hacker | `hacker-token` | HTTP 401 |
+| Alice | `alice-token` | Thành công |
+| Bob | `bob-token` | Thành công |
+
+```bash
+uv run langgraph dev --no-browser   # chạy server
+uv run client.py                    # chạy client
+```
+
+Kết quả quan trọng:
+
+```text
+Alice created thread
+Bob created thread
+
+Bob can see 2 thread(s) — including Alice's.
+```
+
+<Note>
+Alice và Bob đều xác thực thành công nhưng Bob vẫn thấy thread của Alice. Đây không phải lỗi Authentication. Nguyên nhân là ta chưa triển khai Authorization.
+</Note>
+
+## 3. Lưu ý quan trọng
+
+- **Studio access:** LangGraph Studio vẫn truy cập được Agent mặc định dù đã bật Custom Authentication. Muốn đóng trong production:
+
+```json
+{
+  "auth": {
+    "path": "./auth.py:auth",
+    "disable_studio_auth": true
+  }
+}
+```
+
+- **TypeScript:** handler phải trả thêm `permissions: []`. Python tự mặc định `permissions = []`, TypeScript thì không.
+- **LangSmith API Key:** bài này không cần `LANGSMITH_API_KEY`, vì Custom Authentication thay thế cơ chế xác thực mặc định bằng LangSmith key.
+
+## 4. Authentication và Authorization
+
+| | Authentication | Authorization |
+| --- | --- | --- |
+| Câu hỏi | Bạn là ai? | Bạn được làm gì? |
+| Nhiệm vụ | Xác minh danh tính | Kiểm tra quyền truy cập |
+| Ví dụ | Alice = user1 | Alice chỉ xem thread của Alice |
+| LangGraph | `@auth.authenticate` | `@auth.on` |
+
+Ví dụ multi-tenant: Company A có Alice, Company B có Bob, cả hai đăng nhập thành công nhưng Alice không được xem dữ liệu Company B. `@auth.authenticate` xác định Alice và Bob là ai, còn `@auth.on` giới hạn tài nguyên mỗi user được truy cập.
+
+## Takeaway
+
+1. `@auth.authenticate` là điểm bắt đầu của Custom Authentication.
+2. `Authorization` header thường chứa Bearer token.
+3. Handler phải trả `MinimalUserDict`, tối thiểu có `identity`.
+4. Token không hợp lệ hoặc thiếu token trả HTTP 401.
+5. User context nằm ở `configurable.langgraph_auth_user`.
+6. Authentication không tự tạo data isolation.
+7. `@auth.on` giải quyết phân quyền và cô lập dữ liệu, như đã nói ở bài Authentication and Authorization.

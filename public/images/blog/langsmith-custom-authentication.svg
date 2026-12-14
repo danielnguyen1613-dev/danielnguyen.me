@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Custom Authentication với @auth.authenticate
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Client -->
+    <rect x="24" y="116" width="180" height="80" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="114" y="146" fill="#f3f4f6" font-size="13" font-weight="600">Client</text>
+    <text x="114" y="166" fill="#9ca3af" font-size="10">Authorization:</text>
+    <text x="114" y="181" fill="#9ca3af" font-size="10">Bearer &lt;token&gt;</text>
+
+    <!-- authenticate -->
+    <rect x="270" y="106" width="200" height="100" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="370" y="136" fill="#e96a45" font-size="13" font-weight="600">@auth.authenticate</text>
+    <text x="370" y="158" fill="#9ca3af" font-size="10">Tách Bearer token</text>
+    <text x="370" y="174" fill="#9ca3af" font-size="10">Kiểm tra token hợp lệ</text>
+    <text x="370" y="190" fill="#9ca3af" font-size="10">Trả về identity</text>
+
+    <!-- Invalid -->
+    <rect x="270" y="244" width="200" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="370" y="268" fill="#f3f4f6" font-size="12" font-weight="600">Invalid / thiếu token</text>
+    <text x="370" y="286" fill="#9ca3af" font-size="10">HTTP 401 · Agent không chạy</text>
+
+    <!-- Agent Server -->
+    <rect x="540" y="106" width="276" height="100" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="678" y="136" fill="#f3f4f6" font-size="13" font-weight="600">Agent Server → Graph</text>
+    <text x="678" y="158" fill="#9ca3af" font-size="10">config["configurable"]</text>
+    <text x="678" y="174" fill="#9ca3af" font-size="10">["langgraph_auth_user"]</text>
+    <text x="678" y="190" fill="#9ca3af" font-size="10">runtime.server_info.user</text>
+  </g>
+
+  <!-- Arrows -->
+  <line x1="204" y1="156" x2="263" y2="156" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="470" y1="156" x2="533" y2="156" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="502" y="148" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">Valid</text>
+  <line x1="370" y1="206" x2="370" y2="237" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+  <text x="380" y="226" text-anchor="start" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Invalid</text>
+
+  <text x="640" y="276" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Authentication chỉ xác định "bạn là ai",
+  </text>
+  <text x="640" y="294" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    chưa cô lập dữ liệu giữa các user (cần @auth.on).
+  </text>
+</svg>
