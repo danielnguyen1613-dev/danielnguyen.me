@@ -1,0 +1,339 @@
+---
+title: "Building a Tutor Agent"
+author: "Daniel Nguyen"
+tags:
+  - "LangChain"
+  - "Deep Agents"
+  - "LangSmith"
+  - "Skills"
+  - "Python"
+date: "2027-01-02"
+thumbnailText: "LangSmith"
+description: "Xây dựng Tutor Agent bằng DeepAgents: Memory, Skills với Progressive Disclosure, FilesystemBackend, Dynamic Prompt và MCP Tools."
+---
+
+Bài này xây dựng một **Tutor Agent** bằng DeepAgents, đóng vai giảng viên hướng dẫn khóa học LangChain Academy. Agent không chỉ trả lời câu hỏi mà còn có:
+
+- **Memory:** ghi nhớ personality và teaching instructions
+- **Skills:** tải kiến thức theo từng module khi cần
+- **Filesystem:** đọc tài liệu trực tiếp từ file
+- **Dynamic Prompt:** cá nhân hóa theo từng học viên
+- **MCP Tools:** truy cập tài liệu LangChain bên ngoài
+
+![Kiến trúc Tutor Agent](/images/blog/deep-agents-tutor-architecture.svg)
+
+## 1. Kiến trúc tổng quan
+
+```text
+deep_tutor/
+├── agent/
+│   └── agent.py
+├── AGENTS.md
+└── skills/
+    ├── module-1/
+    │   ├── SKILL.md
+    │   └── information.md
+    ├── module-2/
+    │   ├── SKILL.md
+    │   └── information.md
+    └── ...
+```
+
+| Thành phần | Vai trò |
+| --- | --- |
+| `AGENTS.md` | Personality và instructions |
+| `SKILL.md` | Teaching plan cho từng module |
+| `information.md` | Kiến thức tham khảo |
+| `FilesystemBackend` | Quản lý truy cập file |
+| Middleware | Xây dựng dynamic prompt |
+
+## 2. Khởi tạo DeepAgent
+
+```python
+graph = create_deep_agent(
+    model=model,
+    tools=[*mcp_tools],
+    middleware=[tutor_prompt],
+    backend=backend,
+    memory=["/AGENTS.md"],
+    skills=["/skills/"],
+    permissions=[
+        FilesystemPermission(
+            operations=["write"],
+            paths=["/skills/**"],
+            mode="deny",
+        ),
+    ],
+    context_schema=ContextSchema,
+)
+```
+
+| Tham số | Vai trò |
+| --- | --- |
+| `model` | LLM sử dụng |
+| `tools` | Công cụ Agent có thể gọi |
+| `middleware` | Xử lý dynamic prompt |
+| `backend` | Cung cấp filesystem |
+| `memory` | Load instructions từ `AGENTS.md` |
+| `skills` | Đăng ký thư mục chứa skills |
+| `permissions` | Kiểm soát quyền đọc/ghi file |
+| `context_schema` | Định nghĩa cấu hình runtime |
+
+## 3. Các thành phần chính
+
+<StepSlider>
+
+<Step>
+
+**Context Schema**
+
+Định nghĩa thông tin truyền vào Agent tại runtime:
+
+```python
+@dataclass
+class ContextSchema:
+    module_id: str = "module-1"
+    store_namespace: str = ""
+```
+
+| Field | Ý nghĩa |
+| --- | --- |
+| `module_id` | Module học viên đang học |
+| `store_namespace` | Namespace lưu profile học viên |
+
+```python
+context = {
+    "module_id": "module-3",
+    "store_namespace": "student_example_com",
+}
+```
+
+Khi tạo Assistant trên LangSmith, bạn cấu hình các giá trị này. Một graph deploy một lần có thể phục vụ nhiều Assistant: A dạy Module 1, B dạy Module 2, C dạy Module 3, không cần graph riêng cho mỗi module.
+
+</Step>
+
+<Step>
+
+**Memory: `AGENTS.md`**
+
+Memory định nghĩa personality và instructions cố định của Agent.
+
+```markdown
+# Agent Instructions
+
+You are an empathetic but concise tutor
+for the LangChain Academy deployment course.
+
+You teach students how to deploy LangGraph
+agents to production.
+```
+
+```python
+memory=["/AGENTS.md"]
+```
+
+DeepAgents load file này mỗi lần chạy và đưa vào system prompt trước model call đầu tiên.
+
+</Step>
+
+<Step>
+
+**Skills: Progressive Disclosure**
+
+DeepAgents không đưa toàn bộ kiến thức vào prompt ngay từ đầu. Mỗi module có hai file:
+
+- **`SKILL.md` (Teaching Plan):** concept cần giải thích, thứ tự nội dung, cách hướng dẫn, khi nào đặt câu hỏi hoặc quiz
+- **`information.md` (Reference Material):** kiến thức chi tiết để tra cứu khi trả lời câu hỏi factual
+
+```markdown
+# Module 1
+
+## Learning objectives
+- Understand LangGraph deployment.
+- Understand persistence.
+- Understand authentication.
+
+## Teaching instructions
+- Explain concepts step by step.
+- Provide practical examples.
+- Ask questions to verify understanding.
+```
+
+Dynamic prompt chỉ cho Agent đọc đúng file:
+
+```python
+"On your first response, read "
+f"/skills/{module_id}/SKILL.md. "
+"When you need to answer a factual question, "
+f"read /skills/{module_id}/information.md."
+```
+
+</Step>
+
+<Step>
+
+**FilesystemBackend**
+
+Cung cấp virtual filesystem để Agent tương tác với file:
+
+```python
+backend = FilesystemBackend(
+    root_dir=Path(__file__).parent.parent,
+    virtual_mode=True,
+)
+```
+
+Với `virtual_mode=True`, Agent thấy đường dẫn ảo thay vì đường dẫn vật lý trên máy chủ:
+
+```text
+/AGENTS.md
+/skills/module-1/SKILL.md
+/skills/module-1/information.md
+```
+
+Permission ngăn Agent ghi vào `/skills/`:
+
+```python
+permissions=[
+    FilesystemPermission(
+        operations=["write"],
+        paths=["/skills/**"],
+        mode="deny",
+    ),
+]
+```
+
+Agent vẫn đọc được skills nhưng không sửa được. Nguyên tắc production: **Agent chỉ nên có những quyền thực sự cần thiết.**
+
+</Step>
+
+<Step>
+
+**Dynamic Prompt Middleware**
+
+Middleware xây system prompt dựa trên context của từng session:
+
+```python
+@dynamic_prompt
+async def tutor_prompt(request: ModelRequest) -> str:
+    module_id = request.runtime.context.module_id
+    store_namespace = request.runtime.context.store_namespace
+
+    student_name = "Student"
+    goals = ""
+
+    if store_namespace and request.runtime.store:
+        item = await request.runtime.store.aget(
+            (store_namespace,),
+            key="profile",
+        )
+        if item is not None:
+            profile = item.value
+            student_name = (
+                f"{profile.get('first_name', '')} "
+                f"{profile.get('last_name', '')}".strip()
+                or "Student"
+            )
+            goals = profile.get("goals", "")
+
+    goals_line = f"\n\nThe student's goals: {goals}" if goals else ""
+
+    return (
+        f"Your student's name is {student_name}. "
+        # ... module và skill instructions
+    )
+```
+
+Luồng: nhận request → đọc `module_id` và `store_namespace` từ Context → truy vấn profile từ LangGraph Store → lấy tên và goals → build prompt → Agent đọc skill tương ứng và trả lời.
+
+Prompt được tạo ra, ví dụ:
+
+```text
+Your student's name is Viet.
+They are working on module-3.
+
+The student's goals:
+Understand LangGraph deployment deeply.
+
+On your first response, read
+/skills/module-3/SKILL.md.
+
+When you need to answer a factual question,
+read /skills/module-3/information.md.
+```
+
+</Step>
+
+<Step>
+
+**MCP Tools: kiến thức bên ngoài**
+
+Agent kết nối LangChain Documentation qua MCP:
+
+```python
+_mcp_client = MultiServerMCPClient({
+    "docs": {
+        "url": "https://docs.langchain.com/mcp",
+        "transport": "http",
+    }
+})
+
+mcp_tools = asyncio.run(_mcp_client.get_tools())
+```
+
+Luồng: kết nối MCP Server → lấy tool definitions → đưa tools vào DeepAgent → Agent gọi khi cần thông tin ngoài skills.
+
+Nhờ đó Agent kết hợp **internal knowledge** (skills) và **external knowledge** (docs qua MCP).
+
+</Step>
+
+</StepSlider>
+
+## 4. Memory khác Skills thế nào
+
+| Memory | Skills |
+| --- | --- |
+| Instructions cố định | Kiến thức theo module |
+| Load mỗi lần chạy | Load khi cần |
+| Áp dụng cho mọi session | Phụ thuộc module |
+| Định nghĩa personality | Định nghĩa cách giảng dạy |
+
+- Memory trả lời: Agent là ai và hành xử thế nào?
+- Skills trả lời: Agent cần biết gì để làm nhiệm vụ?
+
+<Note>
+Tại sao không load hết skills từ đầu? Với 20 modules, mỗi module hàng nghìn từ, việc đưa tất cả vào system prompt sẽ tăng token và chi phí inference, làm prompt dài không cần thiết và khiến Agent xử lý nhiều thông tin không liên quan.
+</Note>
+
+## 5. Khái niệm cần nhớ
+
+| Concept | Ghi nhớ |
+| --- | --- |
+| DeepAgents | Framework xây dựng Agent có cấu trúc |
+| Context Schema | Cấu hình riêng cho mỗi Assistant |
+| Memory | Personality và instructions cố định |
+| Skills | Kiến thức và hướng dẫn theo nhiệm vụ |
+| Progressive Disclosure | Chỉ load thông tin khi cần |
+| FilesystemBackend | Cho Agent đọc/ghi file có kiểm soát |
+| Dynamic Prompt | Tạo prompt dựa trên runtime context |
+| MCP | Kết nối công cụ và nguồn dữ liệu bên ngoài |
+
+## 6. Áp dụng thực tế
+
+Kiến trúc này áp dụng được cho chatbot tư vấn cây cảnh:
+
+- `AGENTS.md`: quy định chatbot là chuyên gia tư vấn cây cảnh
+- `skills/plant-care/`: hướng dẫn chăm sóc cây
+- `skills/monstera/`: kiến thức chuyên sâu về Monstera
+- `skills/plant-shopping/`: hướng dẫn chọn cây và chậu
+- `information.md`: tài liệu tham khảo chi tiết
+- MCP Tools: kết nối API sản phẩm và đơn hàng
+- LangGraph Store: lưu profile và sở thích khách hàng
+
+Không cần nhồi toàn bộ kiến thức sản phẩm, chăm sóc cây và quy trình bán hàng vào một system prompt khổng lồ.
+
+## Takeaway
+
+**Memory định nghĩa Agent là ai. Skills định nghĩa Agent cần biết gì. Context định nghĩa Agent đang phục vụ ai và làm nhiệm vụ nào. Middleware kết nối tất cả tại runtime.**
+
+Đây là kiến trúc đáng tham khảo khi xây dựng Agent phục vụ nhiều người dùng và nhiều use cases khác nhau.
