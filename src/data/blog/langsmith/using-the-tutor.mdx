@@ -1,0 +1,156 @@
+---
+title: "Using the Tutor"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph"
+  - "FastAPI"
+  - "Assistants"
+  - "Python"
+date: "2027-01-04"
+thumbnailText: "LangSmith"
+description: "Dùng Tutor Agent sau khi deploy: kiến trúc Tutor UI, đăng ký học viên, Assistant và Thread theo module, Store và Skills."
+---
+
+Sau khi deploy lên LangSmith, **Tutor Agent** có giao diện chat trên trình duyệt để đăng ký học viên, chọn module và tương tác với AI Tutor. Tutor UI được deploy cùng Agent, nên bạn không cần chạy một frontend server riêng.
+
+![Kiến trúc Tutor UI trên LangSmith Deployment](/images/blog/langsmith-tutor-ui-architecture.svg)
+
+## 1. Kiến trúc hệ thống
+
+| Thành phần | Vai trò |
+| --- | --- |
+| Browser UI (`index.html`) | Giao diện chat |
+| FastAPI (`app.py`) | Custom routes và API proxy |
+| LangGraph Agent Server | Assistant, Thread và thực thi Agent |
+| Store | Student profile |
+| Skills | Teaching instructions |
+
+<Note>
+Về bảo mật: browser không gọi trực tiếp Agent API. Mọi request đều đi qua FastAPI backend, nơi proxy các LangGraph SDK calls.
+</Note>
+
+## 2. Cấu trúc source code
+
+```text
+ui/
+├── app.py             # FastAPI routes, proxy requests
+├── agent_client.py    # LangGraph SDK calls
+└── index.html         # Single-page chat UI
+```
+
+| File | Trách nhiệm |
+| --- | --- |
+| `app.py` | Serve UI và xử lý API requests |
+| `agent_client.py` | Giao tiếp với LangGraph SDK |
+| `index.html` | Giao diện chat phía browser |
+
+## 3. Cách dùng Tutor
+
+<StepSlider>
+
+<Step>
+
+**Register: đăng ký học viên**
+
+Người dùng nhập:
+
+- First name / Last name: lưu vào LangGraph Store
+- Email: dùng để tạo namespace cho từng học viên
+- Course goals: mục tiêu học tập, không bắt buộc
+
+```text
+Email:
+jane@example.com
+
+Store namespace:
+jane@example_com
+```
+
+Sau khi đăng ký, hệ thống:
+
+1. Tạo một **Assistant** cho mỗi module
+2. Tạo một **Thread** cho mỗi module
+3. Lưu Assistant ID và Thread ID vào browser `localStorage`
+4. Lưu thông tin học viên vào LangGraph Store
+
+Khi quay lại, học viên chỉ cần đăng nhập bằng email để khôi phục sessions.
+
+</Step>
+
+<Step>
+
+**Start Chatting: bắt đầu học**
+
+Sau khi đăng nhập, UI hiển thị các module, ví dụ `Deployment Architecture`. Tutor có thể trả lời câu hỏi, giải thích kiến trúc hoặc tạo quiz.
+
+Mỗi Assistant được cấu hình với:
+
+```json
+{
+  "module_id": "module-1",
+  "store_namespace": "jane@example_com"
+}
+```
+
+Agent dùng namespace này để đọc profile tương ứng từ Store trong mỗi lần chạy.
+
+</Step>
+
+<Step>
+
+**Skills: Agent dạy như thế nào**
+
+Lần chạy đầu, Agent đọc hai file:
+
+| File | Vai trò |
+| --- | --- |
+| `SKILL.md` | Teaching plan: hướng dẫn cách giảng dạy |
+| `information.md` | Knowledge base: thông tin để trả lời câu hỏi |
+
+```text
+skills/
+└── module-1/
+    ├── SKILL.md
+    └── information.md
+```
+
+- `SKILL.md`: Agent nên dạy như thế nào?
+- `information.md`: Agent dựa vào kiến thức nào để trả lời?
+
+Đây là thiết kế **skill-driven**, thay vì hardcode toàn bộ logic giảng dạy trong Python.
+
+</Step>
+
+</StepSlider>
+
+## 4. Khái niệm cần nhớ
+
+| Concept | Ý nghĩa |
+| --- | --- |
+| Assistant | Cấu hình Agent cho từng module |
+| Thread | Lưu trữ conversation |
+| Store | Lưu thông tin dài hạn của học viên |
+| Namespace | Phân vùng dữ liệu theo từng học viên |
+| `localStorage` | Lưu session IDs ở browser |
+| Skills | Định nghĩa hành vi và kiến thức của Tutor |
+
+## 5. Luồng hoạt động tổng thể
+
+1. Học viên mở Tutor UI và kiểm tra đã đăng ký chưa.
+2. **Chưa đăng ký:** Register, lưu profile vào Store, tạo Assistant và Thread cho mỗi module.
+3. **Đã đăng ký:** Login và khôi phục sessions từ `localStorage`.
+4. Chọn module và gửi message.
+5. Request đi qua FastAPI Proxy tới LangGraph Agent.
+6. Agent đọc student profile từ Store, đọc `SKILL.md`, và đọc `information.md` khi cần.
+7. Agent sinh response và UI hiển thị kết quả.
+
+## Takeaway
+
+1. Tutor UI được serve trực tiếp từ LangGraph deployment.
+2. Mỗi module có Assistant và Thread riêng.
+3. `localStorage` lưu session IDs để khôi phục phiên học.
+4. LangGraph Store lưu profile dài hạn của học viên.
+5. Skills thay đổi hành vi Agent mà không cần hardcode logic trong Agent.
+
+Đây là mô hình kết hợp Assistant configuration, Thread-based conversation, Store-based memory và Skill-driven behavior để xây dựng một AI Tutor cá nhân hóa trải nghiệm học tập.

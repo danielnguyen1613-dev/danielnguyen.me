@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 320" width="840" height="320">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="320" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Kiến trúc Tutor UI trên LangSmith Deployment
+  </text>
+
+  <!-- Browser -->
+  <rect x="24" y="116" width="150" height="72" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+  <text x="99" y="146" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Browser UI</text>
+  <text x="99" y="166" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">index.html · Chat</text>
+
+  <!-- Deployment boundary -->
+  <rect x="214" y="58" width="602" height="206" rx="12" fill="#282828" stroke="#e96a45" stroke-width="1.5" stroke-dasharray="5,4" />
+  <text x="515" y="80" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">LangSmith Deployment</text>
+
+  <!-- FastAPI -->
+  <rect x="234" y="116" width="150" height="72" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+  <text x="309" y="146" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">FastAPI</text>
+  <text x="309" y="166" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">app.py · proxy</text>
+
+  <!-- Agent Server -->
+  <rect x="424" y="116" width="170" height="72" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="509" y="142" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Agent Server</text>
+  <text x="509" y="162" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Assistant · Thread · Run</text>
+
+  <!-- Store -->
+  <rect x="640" y="96" width="160" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="720" y="120" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Store</text>
+  <text x="720" y="138" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Student profile</text>
+
+  <!-- Skills -->
+  <rect x="640" y="176" width="160" height="56" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+  <text x="720" y="200" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600">Skills</text>
+  <text x="720" y="218" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">Teaching instructions</text>
+
+  <!-- Arrows -->
+  <line x1="174" y1="152" x2="227" y2="152" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="384" y1="152" x2="417" y2="152" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="594" y1="140" x2="633" y2="126" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+  <line x1="594" y1="164" x2="633" y2="196" stroke="#9ca3af" stroke-width="1.6" marker-end="url(#arrow-muted)" />
+
+  <text x="420" y="294" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Browser không gọi trực tiếp Agent API: mọi request đi qua FastAPI để proxy các LangGraph SDK calls.
+  </text>
+</svg>
