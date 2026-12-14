@@ -1,0 +1,230 @@
+---
+title: "Exercise: Deploy the Tutor Agent"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Deep Agents"
+  - "DeepAgents CLI"
+  - "Deployment"
+  - "Python"
+date: "2027-01-18"
+thumbnailText: "LangSmith"
+description: "Thực hành deploy AI Tutor bằng DeepAgents CLI: cấu hình project, chạy local với deepagents dev và deploy production lên LangSmith."
+---
+
+Bài thực hành này triển khai một **AI Tutor Agent** bằng DeepAgents CLI, từ cấu hình project, chạy local đến deploy production trên LangSmith. Bạn không cần tự viết Python, `langgraph.json`, Dockerfile hay cấu hình deployment thủ công, vì CLI tự tạo các thành phần đó từ các file cấu hình.
+
+![Deploy Tutor Agent với DeepAgents CLI](/images/blog/langsmith-dacli-tutor-deploy.svg)
+
+## 1. Bốn thành phần
+
+| File | Vai trò |
+| --- | --- |
+| `deepagents.toml` | Tên agent, model, authentication, frontend, memory |
+| `AGENTS.md` | System prompt, quy định hành vi |
+| `mcp.json` | Kết nối MCP servers và external tools |
+| `skills/` | Kiến thức và hướng dẫn chuyên môn, load khi cần |
+
+```text
+dacli_tutor/
+├── AGENTS.md
+├── deepagents.toml
+├── mcp.json
+├── .env
+└── skills/
+    └── module-1/
+        ├── SKILL.md
+        └── information.md
+```
+
+<StepSlider>
+
+<Step>
+
+**`deepagents.toml`**
+
+```toml
+[agent]
+name = "deep_tutor"
+model = "anthropic:claude-sonnet-4-6"
+
+[auth]
+provider = "anonymous"
+
+[frontend]
+enabled = true
+app_name = "LangChain Tutor"
+
+[memories]
+backend = "store"
+```
+
+- `name`: tên agent
+- `model`: LLM sử dụng
+- `auth`: cơ chế xác thực người dùng
+- `frontend`: bật giao diện chat tích hợp
+- `memories`: dùng Store làm backend cho `AGENTS.md` và `skills/`
+
+</Step>
+
+<Step>
+
+**`mcp.json`**
+
+Kết nối LangChain Documentation qua HTTP MCP:
+
+```json
+{
+  "mcpServers": {
+    "docs": {
+      "url": "https://docs.langchain.com/mcp",
+      "transport": "http"
+    }
+  }
+}
+```
+
+Agent có thể truy vấn tài liệu LangChain trực tiếp thay vì chỉ dựa vào knowledge sẵn có.
+
+</Step>
+
+<Step>
+
+**Skills**
+
+Hai file trong mỗi skill:
+
+- `SKILL.md`: hướng dẫn agent cách giảng dạy
+- `information.md`: nội dung kiến thức để trả lời câu hỏi
+
+Agent load skill khi cần thay vì đưa toàn bộ kiến thức vào system prompt.
+
+</Step>
+
+</StepSlider>
+
+## 2. Quy trình triển khai
+
+<StepSlider>
+
+<Step>
+
+**Chuẩn bị environment**
+
+```bash
+cd lca-deployment/python/m6/dacli_tutor
+cp .env.example .env
+```
+
+```env
+LANGSMITH_API_KEY=lsv2_...
+LANGSMITH_PROJECT=lca-deployment
+LANGSMITH_TRACING=true
+ANTHROPIC_API_KEY=your-api-key
+```
+
+<Warning>
+`.env` phải nằm cùng cấp với `deepagents.toml`. CLI không tự tìm `.env` ở thư mục cha.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Chạy local**
+
+```bash
+uv run deepagents dev
+```
+
+Truy cập `http://localhost:2024/app`. CLI khởi chạy API server và giao diện chat tích hợp.
+
+</Step>
+
+<Step>
+
+**Kiểm tra Agent**
+
+Gửi câu hỏi cho Tutor và kiểm tra:
+
+- Agent có load đúng skill không?
+- Agent có tuân thủ hướng dẫn trong `AGENTS.md` không?
+- Agent có truy vấn được LangChain Docs qua MCP không?
+
+</Step>
+
+<Step>
+
+**Deploy production**
+
+```bash
+uv run deepagents deploy
+```
+
+CLI tự động:
+
+- Build Docker image
+- Upload image
+- Upload secrets từ `.env`
+- Tạo deployment revision trên LangSmith
+- Trả về deployment URL
+
+</Step>
+
+</StepSlider>
+
+## 3. Authentication: Anonymous và Supabase
+
+Bài thực hành dùng:
+
+```toml
+[auth]
+provider = "anonymous"
+```
+
+Endpoint không yêu cầu đăng nhập, bất kỳ ai có URL đều truy cập được agent. Với sản phẩm thực tế, nên dùng authentication như Supabase:
+
+```toml
+[auth]
+provider = "supabase"
+```
+
+| Tiêu chí | Anonymous | Supabase |
+| --- | --- | --- |
+| Đăng nhập | Không | Có |
+| Kiểm soát người dùng | Hạn chế | Có |
+| Demo | Phù hợp | Có thể |
+| Production | Không nên dùng cho dữ liệu riêng tư | Phù hợp hơn |
+
+## 4. Những gì CLI tự tạo
+
+| Generated file | Vai trò |
+| --- | --- |
+| `langgraph.json` | LangGraph deployment configuration |
+| `deploy_graph.py` | Khởi tạo graph |
+| `auth.py` | Authentication integration |
+| `pyproject.toml` | Python dependencies |
+
+Bạn không cần tự cấu hình các thành phần này.
+
+## 5. Liên hệ kiến trúc AI Agent thực tế
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `AGENTS.md` | Quy định hành vi chung |
+| Skills | Kiến thức và quy trình chuyên môn |
+| MCP | Kết nối external services |
+| Store | Lưu memory và dữ liệu dùng chung |
+| Checkpointer | Lưu trạng thái hội thoại |
+| Authentication | Xác định danh tính người dùng |
+| Frontend | Giao diện tương tác |
+
+## Takeaway
+
+1. **Configuration-driven deployment:** xây agent chủ yếu bằng file cấu hình thay vì code Python.
+2. **Local development:** `deepagents dev` chạy môi trường local có API giống production.
+3. **Production deployment:** `deepagents deploy` tự build và triển khai agent.
+4. **Skills và MCP:** Skills cung cấp kiến thức chuyên môn, MCP kết nối công cụ và nguồn dữ liệu bên ngoài.
+5. **Infrastructure:** vẫn dùng hạ tầng LangGraph Deployment đã học ở Module 1: containers, PostgreSQL, Redis, Checkpointer và Store.
+
+DeepAgents CLI chuyển bạn từ tự xây toàn bộ hạ tầng agent sang khai báo cấu hình (declarative configuration). Bạn tập trung vào instructions, skills và tools, còn CLI lo phần đóng gói và triển khai. Đây là bước chuyển từ **Building Agents → Deploying Agents → Operating Agents in Production**.

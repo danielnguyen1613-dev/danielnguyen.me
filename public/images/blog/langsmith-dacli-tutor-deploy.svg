@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Deploy Tutor Agent với DeepAgents CLI
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Project -->
+    <rect x="24" y="60" width="240" height="220" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="144" y="86" fill="#f3f4f6" font-size="13" font-weight="600">dacli_tutor/</text>
+    <g font-size="11" fill="#d1d5db">
+      <text x="144" y="116">deepagents.toml · cấu hình</text>
+      <text x="144" y="142">AGENTS.md · system prompt</text>
+      <text x="144" y="168">mcp.json · external tools</text>
+      <text x="144" y="194">skills/ · kiến thức</text>
+      <text x="144" y="220">.env · keys (cùng cấp toml)</text>
+    </g>
+
+    <!-- CLI -->
+    <rect x="320" y="90" width="200" height="160" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="420" y="118" fill="#e96a45" font-size="13" font-weight="600">DeepAgents CLI</text>
+    <text x="420" y="146" fill="#d1d5db" font-size="11">deepagents dev</text>
+    <text x="420" y="162" fill="#9ca3af" font-size="10">localhost:2024/app</text>
+    <text x="420" y="190" fill="#d1d5db" font-size="11">deepagents deploy</text>
+    <text x="420" y="206" fill="#9ca3af" font-size="10">Bundle · Build · Upload</text>
+    <text x="420" y="232" fill="#9ca3af" font-size="10">tự sinh langgraph.json,</text>
+    <text x="420" y="246" fill="#9ca3af" font-size="10">deploy_graph.py, auth.py...</text>
+
+    <!-- Deployment -->
+    <rect x="576" y="60" width="240" height="220" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="696" y="86" fill="#f3f4f6" font-size="13" font-weight="600">LangSmith Deployment</text>
+    <g font-size="11" fill="#d1d5db">
+      <text x="696" y="118">Agent API</text>
+      <text x="696" y="142">Frontend (chat UI)</text>
+      <text x="696" y="166">PostgreSQL · Redis</text>
+      <text x="696" y="190">Checkpointer · Store</text>
+    </g>
+    <text x="696" y="236" fill="#9ca3af" font-size="10">Trả về deployment URL</text>
+    <text x="696" y="252" fill="#9ca3af" font-size="10">và tạo revision mới</text>
+  </g>
+
+  <line x1="264" y1="170" x2="313" y2="170" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="520" y1="170" x2="569" y2="170" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="420" y="318" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Không cần tự viết Python, langgraph.json hay Dockerfile: CLI xử lý đóng gói và triển khai.
+  </text>
+</svg>
