@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Authentication và Authorization trong Agent Server
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Frontend -->
+    <rect x="24" y="82" width="170" height="64" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="109" y="108" fill="#f3f4f6" font-size="13" font-weight="600">Frontend</text>
+    <text x="109" y="126" fill="#9ca3af" font-size="10">Next.js / React</text>
+
+    <!-- Auth provider -->
+    <rect x="24" y="204" width="170" height="64" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="109" y="230" fill="#f3f4f6" font-size="13" font-weight="600">Auth Provider</text>
+    <text x="109" y="248" fill="#9ca3af" font-size="10">Supabase Auth / Auth0</text>
+
+    <!-- Server boundary -->
+    <rect x="262" y="62" width="554" height="224" rx="12" fill="#282828" stroke="#e96a45" stroke-width="1.5" stroke-dasharray="5,4" />
+    <text x="539" y="84" fill="#e96a45" font-size="11" font-weight="600">LangGraph Agent Server</text>
+
+    <rect x="286" y="104" width="230" height="72" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="401" y="130" fill="#e96a45" font-size="13" font-weight="600">@auth.authenticate</text>
+    <text x="401" y="150" fill="#9ca3af" font-size="10">Xác minh token → user identity</text>
+    <text x="401" y="164" fill="#9ca3af" font-size="10">Sai token: HTTP 401</text>
+
+    <rect x="560" y="104" width="230" height="72" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="675" y="130" fill="#e96a45" font-size="13" font-weight="600">@auth.on</text>
+    <text x="675" y="150" fill="#9ca3af" font-size="10">Gắn owner khi create</text>
+    <text x="675" y="164" fill="#9ca3af" font-size="10">Lọc theo owner khi read/search</text>
+
+    <rect x="400" y="206" width="280" height="62" rx="10" fill="#2e2e2e" stroke="#404040" stroke-width="1.2" />
+    <text x="540" y="232" fill="#f3f4f6" font-size="13" font-weight="600">Threads · Store · Runs</text>
+    <text x="540" y="250" fill="#9ca3af" font-size="10">Chỉ trả về resource thuộc user</text>
+  </g>
+
+  <!-- Arrows -->
+  <line x1="109" y1="204" x2="109" y2="153" stroke="#9ca3af" stroke-width="1.5" marker-end="url(#arrow-muted)" />
+  <text x="116" y="184" text-anchor="start" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">JWT</text>
+  <line x1="194" y1="116" x2="279" y2="136" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="226" y="112" text-anchor="middle" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">request + token</text>
+  <line x1="516" y1="140" x2="553" y2="140" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="640" y1="176" x2="580" y2="199" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="420" y="316" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    AuthN: bạn là ai? · AuthZ: bạn được làm gì? Mỗi user chỉ thấy resource của mình.
+  </text>
+</svg>

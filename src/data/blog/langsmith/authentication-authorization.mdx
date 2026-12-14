@@ -1,0 +1,247 @@
+---
+title: "Authentication and Authorization in a Multi-Tenant Environment"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Authentication"
+  - "Authorization"
+  - "Multi-tenancy"
+  - "Python"
+date: "2027-01-12"
+thumbnailText: "LangSmith"
+description: "Bảo vệ Agent Server khi nhiều user dùng chung: @auth.authenticate, @auth.on, owner filtering và custom routes."
+---
+
+Khi nhiều người dùng cùng dùng một hệ thống AI Agent, **mỗi user phải có danh tính riêng và chỉ được truy cập dữ liệu, tài nguyên thuộc quyền của mình**. Bài này tập trung vào cách bảo vệ Agent Server bằng Authentication và Authorization.
+
+![Authentication và Authorization trong Agent Server](/images/blog/langsmith-auth-flow.svg)
+
+## 1. AuthN và AuthZ
+
+| | Authentication (AuthN) | Authorization (AuthZ) |
+| --- | --- | --- |
+| Câu hỏi | Who are you? | What can you do? |
+| Ý nghĩa | Xác minh user thực sự là ai | Xác định user được truy cập hoặc làm gì |
+| Ví dụ | Login email/password, xác minh JWT, kiểm tra API Key | User A chỉ xem dữ liệu của A, User B không đọc được conversation của A, Admin quản lý nhiều user |
+
+| Tình huống | Kết quả |
+| --- | --- |
+| Login thành công | Authentication |
+| Kiểm tra user có quyền đọc thread | Authorization |
+| User A đọc thread của B | Từ chối |
+| Admin quản lý tất cả thread | Cho phép nếu có quyền |
+
+## 2. Ba phạm vi
+
+| Phạm vi | Mục đích |
+| --- | --- |
+| User Auth | Kiểm soát quyền truy cập của người dùng |
+| Agent Auth | Kiểm soát Agent được truy cập Gmail, Calendar... |
+| Deployment RBAC | Kiểm soát thành viên team được deploy, update, monitor Agent |
+
+Bài này tập trung vào **User Auth**.
+
+## 3. LangSmith Authentication mặc định
+
+Khi thực hành khóa học, ta dùng LangSmith API Key:
+
+```python
+client = get_client(url=DEPLOYMENT_URL, api_key=LANGSMITH_API_KEY)
+client.runs.wait(thread_id, ...)
+```
+
+SDK chuyển thành HTTP request:
+
+```http
+POST /threads/abc-123/runs/wait
+Host: my-deployment.langgraph.app
+x-api-key: lsv2_pt_...
+```
+
+Quy trình: client gửi request kèm API Key → Agent Server gửi key tới LangSmith xác minh → LangSmith trả thông tin user → Agent Server xử lý request.
+
+Cách này không phù hợp cho sản phẩm public vì người dùng không nên cần tài khoản LangSmith. Vì vậy cần **Custom Authentication**.
+
+## 4. Kiến trúc Authentication
+
+Ba thành phần: **Client App** (Next.js/React), **Auth Provider** (Supabase Auth/Auth0, login và cấp JWT) và **LangGraph Agent Server** (authenticate + authorize).
+
+1. User login trên frontend
+2. Auth Provider cấp JWT
+3. Frontend gửi request kèm token tới Agent Server
+4. `@auth.authenticate` xác minh token và lấy user
+5. `@auth.on` kiểm tra quyền truy cập
+6. Agent Server trả về resource được phép
+
+## 5. Cấu hình Auth
+
+<StepSlider>
+
+<Step>
+
+**`@auth.authenticate`: xác thực**
+
+```python
+# auth.py
+from langgraph_sdk import Auth
+
+auth = Auth()
+
+@auth.authenticate
+async def get_current_user(headers: dict) -> Auth.types.MinimalUserDict:
+    api_key = headers.get(b"x-api-key")
+
+    if not api_key or not is_valid_key(api_key):
+        raise Auth.exceptions.HTTPException(
+            status_code=401,
+            detail="Invalid API key",
+        )
+
+    return {
+        "identity": "user-123",
+        "email": "alice@example.com",
+    }
+```
+
+Hai nhiệm vụ: validate credentials (API Key hoặc JWT) và trả về user identity. Token không hợp lệ thì trả HTTP 401.
+
+| Field | Ý nghĩa |
+| --- | --- |
+| `identity` | Bắt buộc, định danh duy nhất |
+| `email` | Không bắt buộc |
+| Field khác | Bổ sung cho authorization |
+
+Handler nhận các tham số: `request`, `path`, `method`, `path_params`, `query_params`, `headers`, `authorization`.
+
+Đăng ký trong `langgraph.json`:
+
+```json
+{
+  "auth": {
+    "path": "auth.py:auth"
+  }
+}
+```
+
+</Step>
+
+<Step>
+
+**Truy cập user identity**
+
+LangGraph cung cấp user đã xác thực ở ba nơi:
+
+| Vị trí | Cách truy cập |
+| --- | --- |
+| Auth handler | `ctx.user.identity` |
+| Graph node | `config["configurable"]["langgraph_auth_user"]` |
+| Runtime | `runtime.server_info.user.identity` |
+
+```python
+def my_node(state, config):
+    user = config["configurable"].get("langgraph_auth_user")
+    user_id = user["identity"]
+    email = user["email"]
+```
+
+</Step>
+
+<Step>
+
+**`@auth.on`: phân quyền**
+
+Phần quan trọng nhất của multi-tenancy. Nguyên tắc:
+
+- **CREATE:** gắn owner vào metadata
+- **READ:** lọc dữ liệu theo owner
+- **SEARCH:** chỉ tìm trong dữ liệu của user đó
+
+Ví dụ với bảng Threads: `thread-001` và `thread-002` thuộc User A, `thread-003` thuộc User B. User A truy cập được 001 và 002, còn 003 bị chặn.
+
+```python
+@auth.on
+async def add_owner(ctx, value):
+    filters = {"owner": ctx.user.identity}
+
+    metadata = value.setdefault("metadata", {})
+    metadata.update(filters)
+
+    return filters
+```
+
+Khi ghi, resource có `metadata.owner = "user-123"`. Khi đọc, LangGraph tự áp filter `{"owner": "user-123"}`, nên user chỉ thấy resource có owner khớp identity.
+
+</Step>
+
+<Step>
+
+**Handler theo từng resource**
+
+```python
+@auth.on.threads.create
+async def on_thread_create(ctx, value):
+    metadata = value.setdefault("metadata", {})
+    metadata["owner"] = ctx.user.identity
+    return {"owner": ctx.user.identity}
+
+@auth.on.threads.read
+async def on_thread_read(ctx, value):
+    return {"owner": ctx.user.identity}
+```
+
+`@auth.on.threads.create` được ưu tiên hơn `@auth.on` khi tạo thread. Handler càng cụ thể thì càng được ưu tiên.
+
+</Step>
+
+</StepSlider>
+
+## 6. Custom Routes cần chú ý
+
+<Warning>
+`@auth.authenticate` mặc định **không chạy** trên custom routes.
+</Warning>
+
+Bật xác thực cho toàn bộ custom routes trong `langgraph.json`:
+
+```json
+{
+  "http": {
+    "config": {
+      "enable_custom_route_auth": true
+    }
+  }
+}
+```
+
+Nếu chỉ muốn bảo vệ một số route, khai báo tham số `path` trong handler và phân nhánh xử lý. Ví dụ route login công khai không cần xác thực, còn route truy cập dữ liệu cá nhân thì phải xác thực.
+
+## 7. Tổng kết
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| Auth Provider | Login và cấp token |
+| `@auth.authenticate` | Xác minh user |
+| `identity` | Định danh duy nhất |
+| `@auth.on` | Kiểm soát quyền truy cập |
+| `metadata.owner` | Xác định chủ sở hữu resource |
+| Authorization filter | Giới hạn dữ liệu được đọc |
+| LangSmith RBAC | Quyền quản trị deployment |
+
+## 8. Áp dụng cho chatbot RAG
+
+Kiến trúc Next.js + FastAPI + Weaviate: frontend login bằng Supabase Auth, gửi JWT tới LangGraph Agent Server, `@auth.authenticate` xác minh, `@auth.on` lọc theo owner, rồi Agent truy cập Threads, Store, Weaviate và các API.
+
+Với 1.000 khách hàng: mỗi khách có thread riêng, lịch sử hội thoại gắn owner, Agent chỉ truy cập dữ liệu đúng user, và không thể lấy conversation của người khác bằng cách sửa `thread_id`.
+
+<Warning>
+`@auth.on` chỉ bảo vệ resource của LangGraph. Nó không tự bảo vệ dữ liệu trong Weaviate, PostgreSQL hay external API. Các hệ thống đó cũng cần tenant/user filtering riêng ở backend. Đừng chỉ dựa vào frontend để phân quyền.
+</Warning>
+
+## Takeaway
+
+1. AuthN xác minh bạn là ai, AuthZ xác định bạn được làm gì.
+2. `@auth.authenticate` validate credentials và trả về `identity`.
+3. `@auth.on` gắn `owner` khi create và lọc theo `owner` khi read/search, tạo nên cách ly giữa các user.
+4. Handler cụ thể như `@auth.on.threads.create` được ưu tiên hơn `@auth.on`.
+5. Custom routes cần bật `enable_custom_route_auth` mới được xác thực.
+6. Bảo vệ dữ liệu ngoài LangGraph vẫn là việc của backend.
