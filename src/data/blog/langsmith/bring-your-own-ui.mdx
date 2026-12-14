@@ -1,0 +1,161 @@
+---
+title: "Bring Your Own UI với DeepAgents CLI"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "Deep Agents"
+  - "DeepAgents CLI"
+  - "LangGraph SDK"
+  - "Python"
+date: "2027-01-19"
+thumbnailText: "LangSmith"
+description: "Tái sử dụng frontend deep_tutor để kết nối với agent deploy bằng DeepAgents CLI nhờ API compatibility của Agent Server."
+---
+
+**Bring Your Own UI** dùng lại frontend có sẵn (`deep_tutor`) để kết nối với agent deploy bằng DeepAgents CLI (`dacli_tutor`). Điểm cốt lõi là **API Compatibility**: frontend không phụ thuộc cách agent được deploy, miễn backend cung cấp API tương thích LangGraph Agent Server. Nhờ vậy bạn tái sử dụng UI mà không phải xây lại.
+
+![Bring Your Own UI với DeepAgents CLI](/images/blog/langsmith-bring-your-own-ui.svg)
+
+## 1. Kiến trúc
+
+Hai thành phần:
+
+- `deep_tutor`: Agent và UI đã xây ở các bài trước
+- `dacli_tutor`: Agent deploy bằng DeepAgents CLI
+
+CLI deployment không hỗ trợ custom HTTP routes như deployment truyền thống, nên cần một **local UI server** làm trung gian:
+
+React UI (`deep_tutor/ui/index.html`) → HTTP → Local UI Server (`python/m6/ui/app.py`, `localhost:8000`) → LangGraph SDK → LangGraph Agent Server (CLI deployment `dacli_tutor`) → DeepAgents Agent xử lý message và stream response.
+
+## 2. Vì sao tái sử dụng được UI
+
+Agent Server cung cấp một bộ API chuẩn:
+
+```javascript
+// Create a conversation thread
+const thread = await client.threads.create();
+
+// Stream agent responses
+const stream = client.runs.stream(
+  thread.thread_id,
+  assistantId,
+  {
+    input: {
+      messages: [{ role: "user", content: "Hello!" }],
+    },
+  }
+);
+```
+
+Các SDK calls này hoạt động với mọi deployment tương thích Agent Server, không riêng agent nào. Chỉ cần đổi deployment URL là frontend kết nối được tới backend mới.
+
+> Frontend giao tiếp với API contract, không quan tâm agent được deploy bằng CLI hay cách truyền thống.
+
+## 3. Triển khai
+
+<StepSlider>
+
+<Step>
+
+**Lấy Deployment URL**
+
+Sau khi deploy `dacli_tutor` ở bài trước:
+
+```bash
+deepagents deploy
+```
+
+Copy deployment URL.
+
+</Step>
+
+<Step>
+
+**Chạy Local UI Server**
+
+```bash
+cd lca-deployment/python/m6/ui
+uv run python app.py <your CLI deployment URL>
+```
+
+Server chạy tại `http://localhost:8000` và chịu trách nhiệm:
+
+- Serve `deep_tutor/ui/index.html`
+- Nhận request từ frontend
+- Chuyển request thành LangGraph SDK calls
+- Kết nối tới CLI deployment
+- Trả streaming response về UI
+
+</Step>
+
+<Step>
+
+**Mở giao diện**
+
+```bash
+open http://localhost:8000
+```
+
+Đăng nhập bằng email bất kỳ. Trong ví dụ này `/register` và `/login` được stub để chấp nhận mọi input, không có authentication thực tế. Sau đó bạn chat trực tiếp với agent.
+
+</Step>
+
+<Step>
+
+**Xóa Deployment khi xong**
+
+```bash
+uv run langgraph deploy list
+uv run langgraph deploy delete <DEPLOYMENT_ID>
+```
+
+Xóa deployment giúp tránh phát sinh chi phí không cần thiết.
+
+</Step>
+
+</StepSlider>
+
+## 4. Khác biệt khi chuyển sang DeepAgents CLI
+
+| Nội dung | Deep Tutor truyền thống | DeepAgents CLI |
+| --- | --- | --- |
+| Agent deployment | LangGraph deployment | CLI deployment |
+| API | Agent Server | Agent Server |
+| Custom routes | Có | Không |
+| UI | Tích hợp qua custom route | Local UI server |
+| Assistant | Nhiều assistant theo module | Một assistant cho tiện |
+| User management | Độc lập | Tích hợp với auth |
+
+<Note>
+CLI không có custom routes nhưng vẫn cung cấp đầy đủ các standard Agent Server endpoints. Đó là lý do UI phải chạy riêng thay vì host trong deployment.
+</Note>
+
+## 5. Authentication và Authorization
+
+Bài học dùng authentication giả lập: `/register` và `/login` chấp nhận mọi thông tin. Production nên tích hợp provider như Supabase Auth, Auth0 hoặc Clerk.
+
+- **Authentication:** xác minh người dùng là ai
+- **Authorization:** xác định người dùng được truy cập tài nguyên nào
+
+Với multi-user, đảm bảo thread và dữ liệu của từng user được phân quyền đúng cách.
+
+## 6. Áp dụng cho Next.js + FastAPI + Supabase
+
+- **Next.js:** frontend và chat interface
+- **FastAPI:** API gateway hoặc backend trung gian nếu cần
+- **LangGraph Agent Server:** xử lý agent và streaming
+- **Supabase Auth:** authentication
+- **LangGraph Store:** long-term memory
+- **Checkpointer:** lưu thread state
+
+Frontend Next.js không cần biết agent chạy bằng DeepAgents CLI hay cách deploy khác, chỉ cần backend endpoint và API contract tương thích.
+
+## Takeaway
+
+1. **API Compatibility:** frontend tái sử dụng được giữa nhiều deployment nếu cùng API contract.
+2. **Separation of Concerns:** UI và Agent Server triển khai độc lập.
+3. **SDK Reusability:** không viết lại logic giao tiếp agent khi đổi deployment.
+4. **Custom Routes Limitation:** DeepAgents CLI không host custom HTTP routes, nên cần server riêng nếu UI phụ thuộc vào chúng.
+5. **Production Authentication:** authentication demo không dùng cho production, cần identity provider thực tế.
+
+Agent Server API là một abstraction layer giữa frontend và agent deployment. Bạn xây UI một lần, tái sử dụng ở nhiều deployment, và đổi backend mà không viết lại frontend. Đừng xây frontend phụ thuộc cách agent được deploy, hãy xây dựa trên API contract ổn định.
