@@ -1,0 +1,208 @@
+---
+title: "Assistants and Context"
+author: "Daniel Nguyen"
+tags:
+  - "LangSmith"
+  - "LangGraph"
+  - "Assistants"
+  - "Context"
+  - "Python"
+date: "2027-01-06"
+thumbnailText: "LangSmith"
+description: "Tạo nhiều Assistant từ một deployed graph với context riêng: context schema, update, context per run và delete."
+---
+
+**Assistant** cho phép tạo nhiều phiên bản agent từ cùng một deployed graph, mỗi phiên bản có instructions và context riêng. Thay vì deploy nhiều graph, bạn deploy một graph duy nhất và điều chỉnh hành vi qua `context` tại runtime.
+
+Ví dụ: Tutor Module 1, Tutor Module 2, Judge Agent (chấm bài), Support Agent (hỗ trợ khách hàng). **Một graph phục vụ nhiều use cases mà không cần redeploy.**
+
+![Một Deployed Graph, nhiều Assistant với Context riêng](/images/blog/langsmith-assistants-context.svg)
+
+## 1. Assistant là gì
+
+Assistant là một **configuration record** tạo trên deployed graph, gồm:
+
+- `graph_id`: graph mà assistant sử dụng
+- `name`: tên assistant
+- `context`: cấu hình quyết định hành vi agent
+
+Luồng tạo assistant:
+
+1. Khai báo schema cho context
+2. Graph dùng schema này
+3. Tạo assistant với context tương ứng
+4. LangSmith lưu context vào deployment records
+5. Khi chạy agent, server tự lấy context và inject vào graph
+
+## 2. Context Schema
+
+Trước khi dùng context, định nghĩa schema trong graph:
+
+```python
+from typing import TypedDict
+
+class ContextSchema(TypedDict):
+    module_id: str
+    store_namespace: str
+```
+
+Graph dùng schema này để biết những runtime values nào được truyền vào. Trong Tutor Agent:
+
+- `module_id`: module cần học
+- `store_namespace`: namespace để truy xuất profile của student
+
+## 3. Tạo và chạy Assistant
+
+<StepSlider>
+
+<Step>
+
+**Tạo named assistant**
+
+```python
+assistant_m1 = await client.assistants.create(
+    graph_id="tutor",
+    name="Tutor — Module 1",
+    context={
+        "module_id": "module-1",
+        "store_namespace": "",
+    },
+)
+```
+
+Kết quả trả về có `assistant_id` và `name`.
+
+<Note>
+Context được lưu trên server, nên bạn không cần truyền lại context trong mỗi lần gọi run.
+</Note>
+
+</Step>
+
+<Step>
+
+**Chạy Assistant**
+
+Tạo thread để quản lý conversation, rồi chạy:
+
+```python
+thread = await client.threads.create()
+
+result = await client.runs.wait(
+    thread["thread_id"],
+    assistant_m1["assistant_id"],
+    input={
+        "messages": [
+            {"role": "user", "content": "In one sentence, what module is this?"}
+        ]
+    },
+)
+```
+
+Server tự lấy context từ assistant và inject vào graph, nên Agent trả lời dựa trên `module_id="module-1"`.
+
+</Step>
+
+<Step>
+
+**Nhiều Assistant, cùng Graph**
+
+Tạo hai assistant dùng chung graph `tutor` nhưng context khác nhau:
+
+```python
+assistant_m1 = await client.assistants.create(
+    graph_id="tutor",
+    name="Tutor — Module 1",
+    context={"module_id": "module-1", "store_namespace": ""},
+)
+
+assistant_m2 = await client.assistants.create(
+    graph_id="tutor",
+    name="Tutor — Module 2",
+    context={"module_id": "module-2", "store_namespace": ""},
+)
+```
+
+Cùng câu hỏi "In one sentence, what module is this?" cho kết quả khác nhau:
+
+| Assistant | Context | Response |
+| --- | --- | --- |
+| Tutor M1 | `module-1` | LangGraph Deployment Architecture |
+| Tutor M2 | `module-2` | Using Your Deployment |
+
+Không cần đổi graph hay deploy lại.
+
+</Step>
+
+</StepSlider>
+
+## 4. Quản lý Context
+
+### Update Assistant context
+
+```python
+await client.assistants.update(
+    assistant_id,
+    context={
+        "module_id": "module-2",
+        "store_namespace": "students",
+    },
+)
+```
+
+<Warning>
+`update()` thay thế toàn bộ context object, không chỉ field được đổi. Phải truyền đầy đủ các field cần giữ lại.
+</Warning>
+
+### Context per run
+
+Ngoài việc lưu trên assistant, bạn có thể truyền context trực tiếp vào từng run:
+
+```python
+result = await client.runs.wait(
+    thread["thread_id"],
+    assistant_m1["assistant_id"],
+    input={"messages": [{"role": "user", "content": "What module is this?"}]},
+    context={
+        "module_id": "module-2",
+        "store_namespace": "",
+    },
+)
+```
+
+- Assistant mặc định có `module_id="module-1"`
+- Run này dùng `module_id="module-2"`
+- Context của run chỉ áp dụng cho lần chạy đó
+- Không thay đổi context đã lưu trên assistant
+
+Hữu ích khi cần tạo biến thể tạm thời.
+
+### Delete Assistant
+
+```python
+await client.assistants.delete(assistant_m1["assistant_id"])
+```
+
+Xóa assistant chỉ xóa configuration record: không xóa deployed graph, không ảnh hưởng running containers, không thay đổi compute resources.
+
+## 5. Khái niệm cần nhớ
+
+| Concept | Ý nghĩa |
+| --- | --- |
+| Graph | Định nghĩa logic và workflow của agent |
+| Assistant | Configuration riêng của một graph |
+| Context | Dữ liệu tùy chỉnh hành vi agent |
+| Thread | Quản lý conversation và checkpoint memory |
+| Run | Thực thi agent |
+| Deployment Records | Lưu assistants, threads và runs |
+
+Ứng dụng thực tế: một chatbot có thể có Customer Support, Sales, Admin và Product Expert Assistant, tất cả dùng chung một deployed graph nhưng mỗi assistant có context riêng.
+
+## Takeaway
+
+1. Một deployed graph có thể phục vụ nhiều Assistant mà không cần redeploy.
+2. Context được khai báo bằng schema, lưu trên server và tự inject vào graph khi chạy.
+3. `assistants.update()` thay thế toàn bộ context.
+4. Context truyền vào run chỉ áp dụng cho lần chạy đó.
+5. Xóa Assistant chỉ xóa configuration, không đụng tới deployed graph.
+
+Assistants tách phần logic của agent (Graph) khỏi cấu hình hành vi (Context), là cách hiệu quả để xây multi-purpose agents mà không cần deploy nhiều graph.
