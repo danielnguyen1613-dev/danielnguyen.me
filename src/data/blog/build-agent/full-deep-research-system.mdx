@@ -1,0 +1,249 @@
+---
+title: "Full Multi-Agent"
+author: "Daniel Nguyen"
+tags:
+  - "Build Agent"
+  - "Deep Research"
+  - "Multi-Agent"
+  - "LangGraph"
+  - "Python"
+date: "2027-02-05"
+thumbnailText: "Research Agent"
+description: "Ghép scoping, supervisor multi-agent và final report generation thành một StateGraph hoàn chỉnh, kèm recursion_limit và checkpointing."
+---
+
+Deep Research hoàn chỉnh không chỉ tìm kiếm rồi tóm tắt. Hệ thống cần làm rõ yêu cầu, xác định phạm vi, tạo Research Brief, điều phối nhiều Research Agent, tổng hợp findings và viết **Final Report**.
+
+Bài này ghép các component từ các notebook trước thành một **Full Multi-Agent Research System** trên LangGraph, bổ sung bước Final Report Generation để khép quy trình từ user input đến báo cáo cuối.
+
+![Full Deep Research System](/images/blog/build-agent-full-research.svg)
+
+## 1. Kiến trúc tổng thể
+
+Bốn giai đoạn:
+
+1. **Clarification & Scoping** — làm rõ yêu cầu và phạm vi.
+2. **Research Brief Generation** — chuyển hội thoại thành brief có cấu trúc.
+3. **Multi-Agent Research** — Supervisor điều phối Researcher Agents song song.
+4. **Final Report Generation** — tổng hợp findings thành báo cáo.
+
+## 2. Tái sử dụng component
+
+Không viết lại từ đầu — import node đã có:
+
+```python
+from deep_research_from_scratch.research_agent_scope import (
+    clarify_with_user,
+    write_research_brief,
+)
+from deep_research_from_scratch.multi_agent_supervisor import supervisor_agent
+```
+
+Mỗi node một trách nhiệm. Lợi ích: tái sử dụng giữa workflow, test riêng từng phần, giảm coupling, dễ thêm chức năng mới.
+
+## 3. Final Report Generation
+
+Đây là phần mới: sau khi Supervisor xong, Writer Model gom findings thành báo cáo thống nhất.
+
+<StepSlider>
+
+<Step>
+
+**Writer Model**
+
+```python
+from langchain.chat_models import init_chat_model
+
+writer_model = init_chat_model(model="openai:gpt-4.1", max_tokens=32000)
+```
+
+Claude Sonnet cũng là lựa chọn thay thế. Tách Writer khỏi Research Agent giúp phân định trách nhiệm rõ ràng.
+
+</Step>
+
+<Step>
+
+**Gom findings từ state**
+
+```python
+notes = state.get("notes", [])
+findings = "\n".join(notes)
+
+final_report_prompt = final_report_generation_prompt.format(
+    research_brief=state.get("research_brief", ""),
+    findings=findings,
+    date=get_today_str(),
+)
+```
+
+| Input | Mục đích |
+|---|---|
+| `research_brief` | Mục tiêu nghiên cứu |
+| `findings` | Kết quả từ các Research Agent |
+| `date` | Thời điểm chạy |
+
+</Step>
+
+<Step>
+
+**Node `final_report_generation`**
+
+```python
+async def final_report_generation(state: AgentState):
+    notes = state.get("notes", [])
+    findings = "\n".join(notes)
+
+    final_report_prompt = final_report_generation_prompt.format(
+        research_brief=state.get("research_brief", ""),
+        findings=findings,
+        date=get_today_str(),
+    )
+
+    final_report = await writer_model.ainvoke([
+        HumanMessage(content=final_report_prompt)
+    ])
+
+    return {
+        "final_report": final_report.content,
+        "messages": ["Here is the final report: " + final_report.content],
+    }
+```
+
+`final_report` giữ báo cáo; `messages` đưa nội dung vào history để user đọc được.
+
+</Step>
+
+<Step>
+
+**Build StateGraph đầy đủ**
+
+```python
+deep_researcher_builder = StateGraph(AgentState, input_schema=AgentInputState)
+
+deep_researcher_builder.add_node("clarify_with_user", clarify_with_user)
+deep_researcher_builder.add_node("write_research_brief", write_research_brief)
+deep_researcher_builder.add_node("supervisor_subgraph", supervisor_agent)
+deep_researcher_builder.add_node("final_report_generation", final_report_generation)
+
+deep_researcher_builder.add_edge(START, "clarify_with_user")
+deep_researcher_builder.add_edge("write_research_brief", "supervisor_subgraph")
+deep_researcher_builder.add_edge("supervisor_subgraph", "final_report_generation")
+deep_researcher_builder.add_edge("final_report_generation", END)
+
+agent = deep_researcher_builder.compile()
+```
+
+| Node | Trách nhiệm |
+|---|---|
+| `clarify_with_user` | Làm rõ yêu cầu |
+| `write_research_brief` | Tạo Research Brief |
+| `supervisor_subgraph` | Multi-agent research |
+| `final_report_generation` | Viết báo cáo |
+
+<Note>
+`clarify_with_user` không có edge tường minh sang `write_research_brief` — chuyển tiếp nằm trong `Command` bên trong node (như bài Scoping). Nếu node không tự điều hướng, cần bổ sung edge phù hợp.
+</Note>
+
+</Step>
+
+</StepSlider>
+
+## 4. Recursion limit
+
+LangGraph mặc định **25 steps** để tránh vòng lặp vô hạn. Deep Research dễ vượt: nhiều tool calls, nhiều sub-agents, vòng bổ sung findings, rồi mới tới final report.
+
+```python
+thread = {
+    "configurable": {
+        "thread_id": "1",
+        "recursion_limit": 50,
+    }
+}
+```
+
+Tăng lên 50 cho phép chủ đề phức tạp và parallel sub-agents chạy đủ bước. Tăng limit **không** làm research tốt hơn — chỉ cho phép nhiều bước hơn. Vẫn cần điều kiện dừng rõ để tránh đốt tài nguyên.
+
+## 5. Chạy full agent
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+full_agent = deep_researcher_builder.compile(checkpointer=InMemorySaver())
+
+thread = {"configurable": {"thread_id": "1", "recursion_limit": 50}}
+
+result = await full_agent.ainvoke(
+    {"messages": [HumanMessage(content="Compare Gemini to OpenAI Deep Research agents.")]},
+    config=thread,
+)
+
+# Làm rõ thêm — cùng thread_id
+result = await full_agent.ainvoke(
+    {"messages": [HumanMessage(content="Yes the specific Deep Research products.")]},
+    config=thread,
+)
+
+format_messages(result["messages"])
+Markdown(result["final_report"])
+```
+
+Cùng `thread_id` giúp tiếp tục conversation thay vì tạo phiên nghiên cứu mới. `InMemorySaver` phù hợp notebook; production cần checkpointer bền vững hơn.
+
+## 6. LangGraph Studio
+
+Cấu trúc project:
+
+```text
+deep_research_from_scratch/
+├── src/deep_research_from_scratch/
+│   ├── state.py
+│   ├── scope_research.py
+│   ├── prompts.py
+│   └── ...
+├── notebooks/
+├── pyproject.toml
+└── langgraph.json
+```
+
+```json
+{
+  "research_agent_full": "./src/deep_research_from_scratch/research_agent_full.py:agent"
+}
+```
+
+```bash
+uvx --refresh \
+  --from "langgraph-cli[inmem]" \
+  --with-editable . \
+  --python 3.11 \
+  langgraph dev --allow-blocking
+```
+
+Chọn `research_agent_full` để quan sát toàn bộ pipeline từ clarify đến final report.
+
+## Takeaway
+
+| Concept | Ý chính |
+|---|---|
+| Multi-Agent Architecture | Ghép nhiều agent thành một hệ thống |
+| Agent Reusability | Import node đã có, không viết lại |
+| Supervisor Pattern | Điều phối Researcher Agents |
+| StateGraph | Nodes + edges + subgraph |
+| Async + Checkpointing | `ainvoke` + `thread_id` |
+| Recursion Limit | 50 steps cho deep research |
+| Final Report | Writer Model tổng hợp findings |
+
+Điểm quan trọng không phải tạo thêm một agent, mà **kết hợp agent chuyên biệt** thành workflow nhất quán: Scoping hiểu yêu cầu → Brief định nghĩa nhiệm vụ → Supervisor điều phối → Writer viết báo cáo.
+
+Hữu ích cho AI Research, Market Research, Competitive Analysis và Technical Research.
+
+### Hướng mở rộng
+
+1. Human-in-the-loop duyệt Research Brief trước khi research.
+2. Persistent checkpointer thay `InMemorySaver`.
+3. Đánh giá độ bao phủ và chất lượng nguồn.
+4. Theo dõi token/chi phí từng agent.
+5. Export Markdown / PDF / DOCX.
+6. Source attribution từ findings đến báo cáo.
+
+Nguồn: notebook `5_full_agent.ipynb`. Các hướng mở rộng tách riêng khỏi nội dung bài học.

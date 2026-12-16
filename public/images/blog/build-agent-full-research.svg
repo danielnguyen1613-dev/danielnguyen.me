@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 360" width="840" height="360">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="360" rx="12" fill="#222222" />
+
+  <text x="420" y="32" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Full Deep Research: Scope → Supervisor → Final Report
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- User -->
+    <rect x="24" y="70" width="110" height="54" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="79" y="94" fill="#f3f4f6" font-size="12" font-weight="600">User Input</text>
+    <text x="79" y="110" fill="#9ca3af" font-size="10">question</text>
+
+    <!-- Clarify -->
+    <rect x="160" y="70" width="130" height="54" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="225" y="94" fill="#e96a45" font-size="12" font-weight="600">clarify_with_user</text>
+    <text x="225" y="110" fill="#9ca3af" font-size="10">Command routing</text>
+
+    <!-- Brief -->
+    <rect x="316" y="70" width="140" height="54" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="386" y="94" fill="#e96a45" font-size="12" font-weight="600">write_research_brief</text>
+    <text x="386" y="110" fill="#9ca3af" font-size="10">structured brief</text>
+
+    <!-- Supervisor subgraph box -->
+    <rect x="482" y="56" width="334" height="150" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" />
+    <text x="649" y="78" fill="#f3f4f6" font-size="12" font-weight="600">supervisor_subgraph</text>
+
+    <rect x="500" y="92" width="120" height="44" rx="8" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.5" />
+    <text x="560" y="112" fill="#e96a45" font-size="11" font-weight="600">Supervisor</text>
+    <text x="560" y="126" fill="#9ca3af" font-size="9">plan · delegate</text>
+
+    <rect x="640" y="88" width="78" height="36" rx="6" fill="#2e2e2e" stroke="#525252" stroke-width="1" />
+    <text x="679" y="110" fill="#f3f4f6" font-size="10">R1</text>
+    <rect x="728" y="88" width="70" height="36" rx="6" fill="#2e2e2e" stroke="#525252" stroke-width="1" />
+    <text x="763" y="110" fill="#f3f4f6" font-size="10">R2</text>
+    <rect x="640" y="136" width="78" height="36" rx="6" fill="#2e2e2e" stroke="#525252" stroke-width="1" />
+    <text x="679" y="158" fill="#f3f4f6" font-size="10">R3</text>
+    <rect x="728" y="136" width="70" height="36" rx="6" fill="#2e2e2e" stroke="#525252" stroke-width="1" />
+    <text x="763" y="158" fill="#f3f4f6" font-size="10">Rn</text>
+
+    <text x="649" y="192" fill="#9ca3af" font-size="10">parallel research · notes</text>
+
+    <!-- Final report -->
+    <rect x="316" y="240" width="200" height="54" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="416" y="264" fill="#e96a45" font-size="12" font-weight="600">final_report_generation</text>
+    <text x="416" y="280" fill="#9ca3af" font-size="10">GPT-4.1 · max_tokens 32k</text>
+
+    <!-- Output -->
+    <rect x="548" y="240" width="180" height="54" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="638" y="264" fill="#f3f4f6" font-size="12" font-weight="600">Final Research Report</text>
+    <text x="638" y="280" fill="#9ca3af" font-size="10">final_report + messages</text>
+
+    <!-- Ask user loop -->
+    <rect x="160" y="160" width="130" height="40" rx="8" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="225" y="185" fill="#f3f4f6" font-size="11" font-weight="600">Hỏi lại user</text>
+
+    <!-- Limit note -->
+    <rect x="24" y="240" width="260" height="54" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" stroke-dasharray="5,4" />
+    <text x="154" y="264" fill="#f3f4f6" font-size="12" font-weight="600">recursion_limit: 50</text>
+    <text x="154" y="280" fill="#9ca3af" font-size="10">default 25 · checkpointer + thread_id</text>
+  </g>
+
+  <!-- main flow -->
+  <line x1="134" y1="97" x2="153" y2="97" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="290" y1="97" x2="309" y2="97" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="456" y1="97" x2="475" y2="97" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <!-- clarify ask -->
+  <line x1="225" y1="124" x2="225" y2="153" stroke="#e96a45" stroke-width="1.5" marker-end="url(#arrow)" />
+  <path d="M 160 180 L 79 180 L 79 131" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-muted)" />
+
+  <!-- supervisor to final -->
+  <path d="M 649 206 L 649 230 L 416 230 L 416 233" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="516" y1="267" x2="541" y2="267" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="420" y="330" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Tái sử dụng scoping + supervisor; bổ sung Writer Model để ra báo cáo cuối.
+  </text>
+  <text x="420" y="348" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Multi-Agent không chỉ cần nhiều agent — cần workflow điều phối state và tổng hợp nhất quán.
+  </text>
+</svg>
