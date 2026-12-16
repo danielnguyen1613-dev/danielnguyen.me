@@ -1,0 +1,6 @@
+{
+  "name": "Build Agent",
+  "icon": "build-agent.svg",
+  "color": "#0f766e",
+  "description": "Build AI agents from scratch — architecture, tools, memory, and shipping real projects end to end."
+}
