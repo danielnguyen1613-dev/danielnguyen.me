@@ -1,0 +1,399 @@
+---
+title: "Scoping"
+author: "Daniel Nguyen"
+tags:
+  - "Build Agent"
+  - "Deep Research"
+  - "LangGraph"
+  - "LangSmith"
+  - "Structured Output"
+  - "Python"
+date: "2027-02-01"
+thumbnailText: "Research Agent"
+description: "Làm rõ yêu cầu người dùng, tạo Research Brief bằng LangGraph Command và Structured Output, rồi đánh giá chất lượng brief với LangSmith."
+---
+
+Chất lượng Deep Research không chỉ nằm ở khả năng tìm kiếm hay phân tích của LLM, mà còn ở việc **hiểu đúng yêu cầu trước khi bắt đầu**. Người dùng thường đưa ra yêu cầu thiếu phạm vi, đối tượng, tiêu chí, ràng buộc hoặc nguồn dữ liệu. Nếu agent tự suy diễn rồi nghiên cứu ngay, kết quả dễ lệch nhu cầu thật.
+
+Giải pháp là thêm giai đoạn **Research Scoping**: làm rõ yêu cầu, rồi chuyển hội thoại thành một **Research Brief** có cấu trúc.
+
+![Research Scoping Agent](/images/blog/build-agent-research-scoping.svg)
+
+## 1. Kiến trúc Scoping
+
+Hai giai đoạn:
+
+- **User Clarification**: LLM đọc lịch sử hội thoại. Thiếu thông tin thì hỏi thêm, đủ thì xác nhận và chuyển tiếp. Agent không được tự giả định thứ user chưa nói.
+- **Research Brief Generation**: tổng hợp toàn bộ hội thoại thành brief gồm objective, scope, requirements, constraints, preferences và context. Brief này được chuyển cho Supervisor Agent.
+
+Cách tách này giúp phần "hiểu yêu cầu" độc lập với phần "thực hiện nghiên cứu".
+
+## 2. State và Structured Output
+
+### Agent State
+
+```python
+class AgentInputState(MessagesState):
+    """Input state: chỉ chứa messages từ user."""
+    pass
+
+class AgentState(MessagesState):
+    research_brief: Optional[str]
+    supervisor_messages: Annotated[Sequence[BaseMessage], add_messages]
+    raw_notes: Annotated[list[str], operator.add] = []
+    notes: Annotated[list[str], operator.add] = []
+    final_report: str
+```
+
+| Field | Vai trò |
+|---|---|
+| `messages` | Lịch sử hội thoại |
+| `research_brief` | Brief tạo từ hội thoại |
+| `supervisor_messages` | Messages gửi cho Supervisor |
+| `raw_notes` | Ghi chú nghiên cứu chưa xử lý |
+| `notes` | Ghi chú đã cấu trúc |
+| `final_report` | Báo cáo cuối |
+
+`Annotated` kết hợp reducer (`add_messages`, `operator.add`) giúp nhiều node cùng ghi vào state mà không ghi đè nhau, rất hữu ích cho multi-agent.
+
+### Schemas
+
+Dùng Pydantic để buộc LLM trả về dữ liệu đúng định dạng:
+
+```python
+class ClarifyWithUser(BaseModel):
+    need_clarification: bool = Field(
+        description="Whether the user needs to be asked a clarifying question."
+    )
+    question: str = Field(
+        description="A question to clarify the report scope."
+    )
+    verification: str = Field(
+        description="Verify message that we will start research "
+        "after the user has provided necessary information."
+    )
+
+class ResearchQuestion(BaseModel):
+    research_brief: str = Field(
+        description="A research question that will be used to guide the research."
+    )
+```
+
+## 3. Xây workflow
+
+<StepSlider>
+
+<Step>
+
+**Khởi tạo model**
+
+```python
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model(model="openai:gpt-4.1", temperature=0.0)
+```
+
+`temperature=0` giúp kết quả ổn định cho các tác vụ phân loại và structured output.
+
+</Step>
+
+<Step>
+
+**Node `clarify_with_user`**
+
+```python
+def clarify_with_user(state: AgentState):
+    structured_output_model = model.with_structured_output(ClarifyWithUser)
+
+    response = structured_output_model.invoke([
+        HumanMessage(
+            content=clarify_with_user_instructions.format(
+                messages=get_buffer_string(messages=state["messages"]),
+                date=get_today_str(),
+            )
+        )
+    ])
+
+    if response.need_clarification:
+        return Command(
+            goto=END,
+            update={"messages": [AIMessage(content=response.question)]},
+        )
+    return Command(
+        goto="write_research_brief",
+        update={"messages": [AIMessage(content=response.verification)]},
+    )
+```
+
+`Command` vừa cập nhật state (`update`) vừa điều hướng (`goto`), nên không cần node router riêng:
+
+- Cần làm rõ: kết thúc lượt hiện tại bằng `END`, chờ user trả lời.
+- Đủ thông tin: chuyển sang `write_research_brief`.
+
+</Step>
+
+<Step>
+
+**Node `write_research_brief`**
+
+```python
+def write_research_brief(state: AgentState):
+    structured_output_model = model.with_structured_output(ResearchQuestion)
+
+    response = structured_output_model.invoke([
+        HumanMessage(
+            content=transform_messages_into_research_topic_prompt.format(
+                messages=get_buffer_string(state.get("messages", [])),
+                date=get_today_str(),
+            )
+        )
+    ])
+
+    return {
+        "research_brief": response.research_brief,
+        "supervisor_messages": [HumanMessage(content=f"{response.research_brief}.")],
+    }
+```
+
+Brief không phải câu hỏi ban đầu, mà là kết quả tổng hợp từ toàn bộ quá trình làm rõ.
+
+</Step>
+
+<Step>
+
+**Build graph**
+
+```python
+builder = StateGraph(AgentState, input_schema=AgentInputState)
+
+builder.add_node("clarify_with_user", clarify_with_user)
+builder.add_node("write_research_brief", write_research_brief)
+
+builder.add_edge(START, "clarify_with_user")
+builder.add_edge("write_research_brief", END)
+
+scope_research = builder.compile()
+```
+
+Chỉ cần hai edge tĩnh, phần rẽ nhánh nằm trong `Command` của `clarify_with_user`.
+
+</Step>
+
+</StepSlider>
+
+## 4. Checkpointer cho hội thoại nhiều lượt
+
+Agent có thể hỏi lại user nên cần giữ state giữa các lần gọi:
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+scope = builder.compile(checkpointer=InMemorySaver())
+thread = {"configurable": {"thread_id": "1"}}
+
+# Lượt 1: yêu cầu còn mơ hồ, agent hỏi thêm
+scope.invoke(
+    {"messages": [HumanMessage(content="I want to research the best coffee shops in San Francisco.")]},
+    config=thread,
+)
+
+# Lượt 2: cùng thread_id, agent tiếp tục từ state đã lưu
+scope.invoke(
+    {"messages": [HumanMessage(content="Let's examine coffee quality to assess the best coffee shops in San Francisco.")]},
+    config=thread,
+)
+```
+
+<Note>
+`InMemorySaver` chỉ phù hợp để thử nghiệm trong notebook. Production cần persistence phù hợp với yêu cầu lưu trữ và vận hành.
+</Note>
+
+## 5. Chạy local với LangGraph Studio
+
+Workflow nên tách khỏi notebook thành module Python:
+
+```text
+deep_research_from_scratch/
+├── src/deep_research_from_scratch/
+│   ├── state.py            # state và schemas
+│   ├── scope_research.py   # scoping workflow
+│   ├── prompts.py          # prompt templates
+│   └── ...
+├── notebooks/
+├── pyproject.toml
+└── langgraph.json          # dependencies, graphs, env
+```
+
+Chạy server local và mở Studio:
+
+```bash
+uvx --refresh \
+  --from "langgraph-cli[inmem]" \
+  --with-editable . \
+  --python 3.11 \
+  langgraph dev
+```
+
+Studio giúp quan sát và debug workflow trực quan thay vì chỉ chạy trong notebook.
+
+## 6. Đánh giá Research Brief với LangSmith
+
+Hai tiêu chí chất lượng:
+
+1. Brief **giữ lại** các tiêu chí quan trọng của user.
+2. Brief **không tự thêm** giả định user chưa nói.
+
+Quy trình: tạo dataset, viết evaluators, chạy experiment.
+
+### Dataset
+
+Hai hội thoại mẫu:
+
+- **Investment**: đầu tư $50,000 cho nghỉ hưu. Tuổi 25, muốn nghỉ hưu ở 45, risk tolerance cao nhưng giảm dần, quan tâm stocks/ETFs, tài khoản brokerage thường.
+- **Apartment**: tìm căn hộ NYC ở Chelsea, Flatiron hoặc West Village. 2 phòng ngủ, 2 phòng tắm, dưới $7,000/tháng, bắt buộc doorman, ưu tiên máy giặt sấy trong nhà, gym là điểm cộng, dọn vào 9/2025.
+
+```python
+from langsmith import Client
+
+langsmith_client = Client(api_key=os.getenv("LANGSMITH_API_KEY"))
+dataset_name = "deep_research_scoping"
+
+if not langsmith_client.has_dataset(dataset_name=dataset_name):
+    dataset = langsmith_client.create_dataset(
+        dataset_name=dataset_name,
+        description="A dataset that measures the quality of "
+        "research briefs generated from an input conversation",
+    )
+    langsmith_client.create_examples(
+        dataset_id=dataset.id,
+        examples=[
+            {"inputs": {"messages": conversation_1}, "outputs": {"criteria": criteria_1}},
+            {"inputs": {"messages": conversation_2}, "outputs": {"criteria": criteria_2}},
+        ],
+    )
+```
+
+`inputs` là hội thoại, `outputs` là các success criteria cần được giữ lại.
+
+### Evaluator 1: Success Criteria Coverage
+
+LLM-as-a-Judge đánh giá từng criterion độc lập:
+
+```python
+class Criteria(BaseModel):
+    criteria_text: str = Field(description="The specific success criteria.")
+    reasoning: str = Field(
+        description="Detailed explanation of why this criteria is or isn't captured."
+    )
+    is_captured: bool = Field(
+        description="Whether this criteria is adequately captured."
+    )
+```
+
+Đánh giá theo **ý nghĩa**, không theo từ khóa:
+
+| Criterion | Research Brief | Kết quả |
+|---|---|---|
+| Current age is 25 | Nhắc nhà đầu tư 25 tuổi | Captured |
+| Monthly rent below 7k | Nhắc căn hộ NYC nhưng không có ngân sách | Not Captured |
+| High risk tolerance | "Willing to accept significant market volatility" | Captured |
+| Doorman building required | Chỉ nhắc modern amenities | Not Captured |
+
+Dùng `batch()` để chấm nhiều criterion cùng lúc, rồi tính điểm:
+
+```python
+responses = structured_output_model.batch([
+    [HumanMessage(content=BRIEF_CRITERIA_PROMPT.format(
+        research_brief=research_brief, criterion=criterion
+    ))]
+    for criterion in success_criteria
+])
+
+captured_count = sum(1 for item in individual_evaluations if item.is_captured)
+total_count = len(individual_evaluations)
+score = captured_count / total_count if total_count > 0 else 0.0
+```
+
+Coverage Score = số criteria được giữ / tổng số criteria. Ví dụ 7/8 = 0.875 (87.5%).
+
+### Evaluator 2: No Unwarranted Assumptions
+
+Một brief có thể giữ đủ criteria nhưng vẫn tự bổ sung thông tin user chưa từng nói. Evaluator này trả về Boolean:
+
+```python
+class NoAssumptions(BaseModel):
+    no_assumptions: bool = Field(
+        description="Whether the research brief avoids making unwarranted assumptions."
+    )
+    reasoning: str = Field(
+        description="Detailed explanation of the evaluation decision."
+    )
+
+response = structured_output_model.invoke([
+    HumanMessage(content=BRIEF_HALLUCINATION_PROMPT.format(
+        research_brief=research_brief,
+        success_criteria=str(success_criteria),
+    ))
+])
+
+return {
+    "key": "no_assumptions_score",
+    "score": response.no_assumptions,
+    "reasoning": response.reasoning,
+}
+```
+
+| Evaluator | Mục tiêu |
+|---|---|
+| Success Criteria Coverage | Không bỏ sót yêu cầu |
+| No Unwarranted Assumptions | Không tự thêm yêu cầu |
+
+## 7. Viết prompt cho LLM-as-a-Judge
+
+- **Role rõ ràng**: ví dụ "expert research brief evaluator".
+- **Task cụ thể**: ưu tiên kết quả nhị phân (Captured/Not Captured, PASS/FAIL) để giảm mơ hồ.
+- **Bối cảnh**: giải thích vì sao đánh giá quan trọng và lỗi ảnh hưởng thế nào đến các bước sau.
+- **XML tags** để tách các phần của prompt:
+
+```xml
+<role>You are an expert research brief evaluator.</role>
+<task>Determine whether the research brief captures the specified criterion.</task>
+<criterion_to_evaluate>{criterion}</criterion_to_evaluate>
+<research_brief>{research_brief}</research_brief>
+<evaluation_guidelines>...</evaluation_guidelines>
+<output_instructions>...</output_instructions>
+```
+
+- **Ví dụ đủ loại**: captured rõ ràng, captured bằng cách diễn đạt khác, thiếu hoàn toàn, captured một phần, chỉ ngụ ý nhưng không dùng được.
+- **Strict but fair**: khi không chắc, nghiêng về `NOT CAPTURED` để tránh chấm quá dễ dãi.
+
+## 8. Chạy experiment
+
+```python
+import uuid
+
+def target_func(inputs: dict):
+    config = {"configurable": {"thread_id": uuid.uuid4()}}
+    return scope.invoke(inputs, config=config)
+
+langsmith_client.evaluate(
+    target_func,
+    data=dataset_name,
+    evaluators=[evaluate_success_criteria, evaluate_no_assumptions],
+    experiment_prefix="Deep Research Scoping",
+)
+```
+
+Mỗi example dùng một `thread_id` mới để các lần chạy không ảnh hưởng nhau. LangSmith lần lượt chạy workflow, tạo brief, chạy hai evaluators và ghi kết quả. Bạn xem tracing để biết thời gian và chi phí từng bước. Nếu điểm thấp, chỉnh prompt rồi chạy lại để so sánh các experiment.
+
+## Takeaway
+
+1. **Làm rõ trước khi nghiên cứu**: một câu hỏi đúng lúc tránh được cả vòng nghiên cứu sai hướng.
+2. **Research Brief là cầu nối** giữa hội thoại tự nhiên và các agent phía sau.
+3. **Structured Output** (Pydantic) làm đầu ra LLM đáng tin cậy và dễ xử lý.
+4. **`Command`** cho một node vừa cập nhật state vừa chọn node tiếp theo.
+5. **Checkpointer + `thread_id`** giữ context qua nhiều lượt tương tác.
+6. **Đánh giá có hệ thống** bằng dataset và evaluators, không chỉ đọc vài kết quả mẫu.
+7. **Tránh giả định cũng quan trọng như giữ đủ yêu cầu**: brief tốt vừa đầy đủ vừa trung thành với thông tin user cung cấp.
+
+Nguồn: Deep Research From Scratch, notebook `1_scoping.ipynb`.
