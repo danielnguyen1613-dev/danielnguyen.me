@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Deep Research Agent: LLM Loop → Compress
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- START / brief -->
+    <rect x="24" y="100" width="120" height="60" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="84" y="126" fill="#f3f4f6" font-size="13" font-weight="600">Research Brief</text>
+    <text x="84" y="144" fill="#9ca3af" font-size="10">từ Scoping</text>
+
+    <!-- LLM Decision -->
+    <rect x="184" y="100" width="170" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="269" y="126" fill="#e96a45" font-size="13" font-weight="600">llm_call</text>
+    <text x="269" y="144" fill="#9ca3af" font-size="10">Claude Sonnet 4.6</text>
+
+    <!-- Tool node -->
+    <rect x="430" y="56" width="170" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="515" y="82" fill="#e96a45" font-size="13" font-weight="600">tool_node</text>
+    <text x="515" y="100" fill="#9ca3af" font-size="10">Tavily · think_tool</text>
+
+    <!-- Compress -->
+    <rect x="430" y="156" width="170" height="60" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="515" y="182" fill="#e96a45" font-size="13" font-weight="600">compress_research</text>
+    <text x="515" y="200" fill="#9ca3af" font-size="10">GPT-4.1 · max_tokens</text>
+
+    <!-- END -->
+    <rect x="660" y="156" width="156" height="60" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="738" y="182" fill="#f3f4f6" font-size="13" font-weight="600">compressed_research</text>
+    <text x="738" y="200" fill="#9ca3af" font-size="10">+ raw_notes</text>
+
+    <!-- Budget box -->
+    <rect x="184" y="236" width="416" height="50" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" stroke-dasharray="5,4" />
+    <text x="392" y="258" fill="#f3f4f6" font-size="12" font-weight="600">Search Budget · Reflection · Context Engineering</text>
+    <text x="392" y="276" fill="#9ca3af" font-size="10">2–5 calls · think_tool · summarize webpage · tránh spin-out</text>
+  </g>
+
+  <!-- brief -> llm -->
+  <line x1="144" y1="130" x2="177" y2="130" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <!-- llm -> tool (has tool calls) -->
+  <path d="M 354 118 L 423 86" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="378" y="90" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">có tool calls</text>
+
+  <!-- tool -> llm loop -->
+  <path d="M 430 86 L 269 86 L 269 100" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-muted)" />
+  <text x="340" y="78" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">loop</text>
+
+  <!-- llm -> compress (no tool calls) -->
+  <path d="M 354 142 L 423 174" fill="none" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="368" y="172" fill="#e96a45" font-family="Inter, system-ui, sans-serif" font-size="10">đủ thông tin</text>
+
+  <!-- compress -> end -->
+  <line x1="600" y1="186" x2="653" y2="186" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <text x="420" y="316" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Điểm cốt lõi: biết khi nào tìm thêm và khi nào đã đủ cơ sở để kết luận.
+  </text>
+</svg>

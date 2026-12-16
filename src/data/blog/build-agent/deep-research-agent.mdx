@@ -1,0 +1,352 @@
+---
+title: "Deep Research Agent"
+author: "Daniel Nguyen"
+tags:
+  - "Build Agent"
+  - "Deep Research"
+  - "LangGraph"
+  - "Tavily"
+  - "Claude"
+  - "LangSmith"
+  - "Python"
+date: "2027-02-02"
+thumbnailText: "Research Agent"
+description: "Iterative research với Claude Sonnet, Tavily và think_tool: vòng LLM → tools → compress, kèm search budget và đánh giá early/late stop bằng LangSmith."
+---
+
+Research Agent không chỉ tìm kiếm một lần rồi trả lời. Nó phân tích yêu cầu, xây chiến lược, tìm nhiều lượt trên Internet, đánh giá chất lượng thông tin, xác định phần còn thiếu, rồi quyết định tiếp tục hay dừng và tổng hợp thành bản nghiên cứu.
+
+Stack trong bài: **LangGraph** (workflow + state), **Claude Sonnet 4.6** (quyết định và gọi tools), **Tavily** (web search), **GPT-4.1 mini** (tóm tắt webpage), **GPT-4.1** (nén kết quả), **LangSmith** (theo dõi và đánh giá). Mục tiêu là agent **iterative**, không phải chuỗi tìm kiếm cố định.
+
+![Deep Research Agent](/images/blog/build-agent-deep-research.svg)
+
+## 1. Vì sao dùng Agent cho research
+
+Research là bài toán mở. So sánh hai sản phẩm và tuyển ứng viên cho job posting cần chiến lược khác nhau: số lần tìm, mức độ đào sâu từng nguồn, khi nào xếp hạng. Workflow cứng không theo được; agent tự đánh giá kết quả rồi chọn bước tiếp theo thì phù hợp hơn.
+
+Bốn thành phần:
+
+1. **LLM Decision** (`llm_call`): phân tích state, quyết định tìm thêm hay kết thúc.
+2. **Tool Execution** (`tool_node`): chạy Tavily / `think_tool`.
+3. **Research Compression** (`compress_research`): nén kết quả.
+4. **Routing**: có tool calls → tool node; không có → compress rồi END.
+
+Sau mỗi lần chạy tool, agent quay lại LLM Decision để đánh giá trước khi đi tiếp.
+
+## 2. Chiến lược nghiên cứu
+
+### Spin-Out Problem
+
+Agent dễ tìm quá nhiều lần mà không cải thiện chất lượng. Ví dụ câu "best coffee shops in San Francisco" có thể lan sang từng quán một (Saint Frank → Sightglass → Ritual → …) thay vì bám tiêu chí.
+
+### Think like a human researcher
+
+Prompt hướng agent: đọc kỹ câu hỏi, bắt đầu bằng truy vấn rộng, dừng đánh giá sau mỗi lần tìm, xác định khoảng trống, rồi mới chạy truy vấn cụ thể để bổ sung.
+
+### Search budget
+
+| Độ phức tạp | Ngân sách |
+|---|---:|
+| Simple | 2–3 calls |
+| Complex | Tối đa 5 |
+| Hard limit | 5 |
+
+Dừng khi đủ để trả lời đáng tin cậy. Không tìm thêm chỉ để "hoàn hảo". Nếu chạm limit mà vẫn thiếu, trả kết quả kèm giới hạn rõ ràng.
+
+### `think_tool`
+
+Sau mỗi lần tìm, agent gọi `think_tool` để phản tư:
+
+1. Đã tìm được gì cụ thể?
+2. Còn thiếu thông tin quan trọng nào?
+3. Bằng chứng hiện tại đã đủ chất lượng chưa?
+4. Tiếp tục hay dừng?
+
+Đây là bước reflection có chủ đích, không chỉ tool-calling máy móc.
+
+## 3. State và schemas
+
+```python
+class ResearcherState(TypedDict):
+    researcher_messages: Annotated[Sequence[BaseMessage], add_messages]
+    tool_call_iterations: int
+    research_topic: str
+    compressed_research: str
+    raw_notes: Annotated[List[str], operator.add]
+
+class ResearcherOutputState(TypedDict):
+    compressed_research: str
+    raw_notes: Annotated[List[str], operator.add]
+    researcher_messages: Annotated[Sequence[BaseMessage], add_messages]
+```
+
+| Field | Vai trò |
+|---|---|
+| `researcher_messages` | Hội thoại LLM ↔ tools |
+| `tool_call_iterations` | Số lần gọi tools |
+| `research_topic` | Chủ đề nghiên cứu |
+| `compressed_research` | Kết quả đã nén |
+| `raw_notes` | Ghi chú gốc |
+
+`add_messages` và `operator.add` giúp nhiều lần cập nhật không ghi đè nhau. Output state chỉ lộ những field cần trả về sau khi graph kết thúc.
+
+Ba Pydantic schemas hỗ trợ (liên quan scoping và summarization): `ClarifyWithUser`, `ResearchQuestion`, và `Summary` với `summary` + `key_excerpts`.
+
+## 4. Tavily và tóm tắt webpage
+
+Tavily phục vụ AI search: real-time search, extract, domain filter, ranking, async. Có thể kết hợp Tavily Extract, Jina Reader hoặc Firecrawl tùy nhu cầu.
+
+```python
+tavily_client = TavilyClient()
+
+def tavily_search_multiple(
+    search_queries: List[str],
+    max_results: int = 3,
+    topic: Literal["general", "news", "finance"] = "general",
+    include_raw_content: bool = True,
+) -> List[dict]:
+    search_docs = []
+    for query in search_queries:
+        search_docs.append(
+            tavily_client.search(
+                query,
+                max_results=max_results,
+                include_raw_content=include_raw_content,
+                topic=topic,
+            )
+        )
+    return search_docs
+```
+
+Có thể dùng `AsyncTavilyClient` để chạy song song. Deduplicate theo URL trước khi tóm tắt:
+
+```python
+def deduplicate_search_results(search_results: List[dict]) -> dict:
+    unique_results = {}
+    for response in search_results:
+        for result in response["results"]:
+            if result["url"] not in unique_results:
+                unique_results[result["url"]] = result
+    return unique_results
+```
+
+Raw webpage chứa navigation, ads, boilerplate. GPT-4.1 mini + `Summary` schema tóm tắt thành summary ngắn và key excerpts, rồi `format_search_output()` giữ title, URL và nội dung đã xử lý. Giữ URL để truy xuất nguồn khi tổng hợp.
+
+## 5. Xây Research Agent
+
+<StepSlider>
+
+<Step>
+
+**Models và tools**
+
+```python
+tools = [tavily_search, think_tool]
+tools_by_name = {tool.name: tool for tool in tools}
+
+model = init_chat_model(model="anthropic:claude-sonnet-4-6")
+model_with_tools = model.bind_tools(tools)
+
+summarization_model = init_chat_model(model="openai:gpt-4.1-mini")
+compress_model = init_chat_model(model="openai:gpt-4.1", max_tokens=32000)
+```
+
+| Model | Nhiệm vụ |
+|---|---|
+| Claude Sonnet 4.6 | Reasoning + tool calling |
+| GPT-4.1 mini | Tóm tắt webpage |
+| GPT-4.1 | Nén research |
+
+Tách model theo nhiệm vụ giúp mỗi bước tập trung một việc.
+
+</Step>
+
+<Step>
+
+**`llm_call` và `tool_node`**
+
+```python
+def llm_call(state: ResearcherState):
+    return {
+        "researcher_messages": [
+            model_with_tools.invoke(
+                [SystemMessage(content=research_agent_prompt)]
+                + state["researcher_messages"]
+            )
+        ]
+    }
+
+def tool_node(state: ResearcherState):
+    tool_calls = state["researcher_messages"][-1].tool_calls
+    observations = [
+        tools_by_name[tc["name"]].invoke(tc["args"]) for tc in tool_calls
+    ]
+    tool_outputs = [
+        ToolMessage(content=obs, name=tc["name"], tool_call_id=tc["id"])
+        for obs, tc in zip(observations, tool_calls)
+    ]
+    return {"researcher_messages": tool_outputs}
+```
+
+LLM có thể gọi Tavily, gọi `think_tool`, hoặc trả lời cuối khi đủ thông tin. Tool outputs thành `ToolMessage` để vòng sau phân tích tiếp.
+
+</Step>
+
+<Step>
+
+**`compress_research`**
+
+```python
+def compress_research(state: ResearcherState):
+    messages = (
+        [SystemMessage(content=compress_research_system_prompt.format(date=get_today_str()))]
+        + state.get("researcher_messages", [])
+        + [HumanMessage(content=compress_research_human_message)]
+    )
+    response = compress_model.invoke(messages)
+    raw_notes = [
+        str(m.content)
+        for m in filter_messages(state["researcher_messages"], include_types=["tool", "ai"])
+    ]
+    return {
+        "compressed_research": str(response.content),
+        "raw_notes": ["\n".join(raw_notes)],
+    }
+```
+
+`compressed_research` là bản cô đọng cho bước sau; `raw_notes` giữ chi tiết từ AI/tool messages.
+
+</Step>
+
+<Step>
+
+**Routing và compile graph**
+
+```python
+def should_continue(state: ResearcherState) -> Literal["tool_node", "compress_research"]:
+    last_message = state["researcher_messages"][-1]
+    return "tool_node" if last_message.tool_calls else "compress_research"
+
+agent_builder = StateGraph(ResearcherState, output_schema=ResearcherOutputState)
+agent_builder.add_node("llm_call", llm_call)
+agent_builder.add_node("tool_node", tool_node)
+agent_builder.add_node("compress_research", compress_research)
+
+agent_builder.add_edge(START, "llm_call")
+agent_builder.add_conditional_edges(
+    "llm_call",
+    should_continue,
+    {"tool_node": "tool_node", "compress_research": "compress_research"},
+)
+agent_builder.add_edge("tool_node", "llm_call")
+agent_builder.add_edge("compress_research", END)
+
+researcher_agent = agent_builder.compile()
+```
+
+Vòng lặp: `START → llm_call ⇄ tool_node → compress_research → END`.
+
+</Step>
+
+</StepSlider>
+
+## 6. Chạy agent
+
+Truyền research brief (thường từ bước Scoping ở bài trước) vào `researcher_messages`:
+
+```python
+result = researcher_agent.invoke({
+    "researcher_messages": [HumanMessage(content=research_brief)]
+})
+
+from rich.markdown import Markdown
+Markdown(result["compressed_research"])
+```
+
+Có thể đọc toàn bộ message history để xem agent đã tìm và quyết định thế nào.
+
+## 7. Context engineering
+
+Hai lớp chính:
+
+1. **Tóm tắt webpage** ngay sau khi thu thập: bỏ noise, giữ excerpts, giảm token.
+2. **Nén research**: nối findings từ nhiều nguồn, giữ `raw_notes`, chuẩn bị cho báo cáo.
+
+Compression dễ làm mất thông tin hoặc lệch topic khi context dài. `compress_research_human_message` nhắc lại research topic, yêu cầu giữ findings liên quan và tầm quan trọng với báo cáo cuối — hạn chế task drift.
+
+Cấu hình `max_tokens=32000` cho compress model; vẫn cần kiểm tra giới hạn thực tế của provider/SDK vì output có thể bị cắt giữa chừng.
+
+## 8. LangGraph Studio
+
+Đăng ký agent trong `langgraph.json`:
+
+```json
+{
+  "research_agent_mcp": "./src/deep_research_from_scratch/research_agent.py:agent"
+}
+```
+
+```bash
+uvx --refresh \
+  --from "langgraph-cli[inmem]" \
+  --with-editable . \
+  --python 3.11 \
+  langgraph dev --allow-blocking
+```
+
+Studio giúp xem graph và từng bước chạy; LangSmith trace bổ sung thời gian và chi phí.
+
+## 9. Đánh giá với LangSmith
+
+Hai lỗi phổ biến:
+
+| Lỗi | Hậu quả |
+|---|---|
+| **Early termination** | Thiếu chiều sâu, bỏ sót thông tin |
+| **Prolonged looping** | Tốn token, tăng latency, nhiễu kết quả |
+
+Dataset `deep_research_agent_termination`:
+
+| Scenario | Kỳ vọng |
+|---|---|
+| Kết quả chủ yếu Wi-Fi/không gian, thiếu coffee quality | Continue |
+| Đã có chất lượng cà phê + đánh giá chuyên môn | Stop |
+
+Evaluator heuristic so sánh có/không tool calls với `next_step` expected:
+
+```python
+def evaluate_next_step(outputs: dict, reference_outputs: dict):
+    made_tool_call = len(outputs["researcher_messages"][-1].tool_calls) > 0
+    return {
+        "key": "correct_next_step",
+        "score": made_tool_call == (reference_outputs["next_step"] == "continue"),
+    }
+```
+
+Có thể đánh giá **một node** thay vì cả graph:
+
+```python
+def target_func(inputs: dict):
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    return researcher_agent.nodes["llm_call"].invoke(inputs, config=config)
+
+langsmith_client.evaluate(
+    target_func,
+    data=dataset_name,
+    evaluators=[evaluate_next_step],
+    experiment_prefix="Researcher Iteration",
+)
+```
+
+Cách này kiểm thử riêng khả năng quyết định continue/stop mà không chạy hết vòng research.
+
+## Takeaway
+
+1. **Research cần workflow động** — không giả định trước số lần tìm.
+2. **Chất lượng tìm quan trọng hơn số lần tìm** — bám tiêu chí và khoảng trống thông tin.
+3. **`think_tool`** tạo bước reflection có chủ đích sau mỗi lần search.
+4. **Context engineering** (tóm tắt webpage + nén research) kiểm soát token.
+5. **Giữ `raw_notes`** — không chỉ lưu summary.
+6. **Đánh giá riêng LLM Decision Node** để bắt early stop và prolonged loop.
+
+Điểm cốt lõi không phải gọi càng nhiều tools càng tốt, mà là agent biết **khi nào tìm thêm và khi nào đã đủ cơ sở để kết luận**.
