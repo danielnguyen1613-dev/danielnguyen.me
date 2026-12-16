@@ -1,0 +1,243 @@
+---
+title: "Supervisor"
+author: "Daniel Nguyen"
+tags:
+  - "Build Agent"
+  - "Deep Research"
+  - "Multi-Agent"
+  - "LangGraph"
+  - "LangSmith"
+  - "Python"
+date: "2027-02-04"
+thumbnailText: "Research Agent"
+description: "Supervisor chia research brief thành topic độc lập, chạy Researcher Agents song song bằng asyncio.gather, rồi đánh giá parallelization với LangSmith."
+---
+
+Khi research brief có nhiều chủ đề độc lập — ví dụ so sánh OpenAI Deep Research với Gemini Deep Research về kiến trúc, tìm kiếm và chất lượng kết quả — một agent duy nhất dễ gặp **context overload**, **context clash**, chất lượng giảm vì mất tập trung, và chậm vì mọi thứ chạy tuần tự.
+
+**Multi-Agent Research Supervisor** tách trách nhiệm: Supervisor phân tích brief, chia task, giao Researcher Agents làm độc lập (mỗi agent một context), rồi tổng hợp. Điểm quan trọng không phải tạo càng nhiều agents càng tốt, mà biết **khi nào parallelize**.
+
+![Multi-Agent Research Supervisor](/images/blog/build-agent-research-supervisor.svg)
+
+## 1. Kiến trúc
+
+**Supervisor** — planning, delegation, coordination:
+
+1. Đọc research brief.
+2. Xác định chủ đề độc lập.
+3. Quyết định có parallelize không.
+4. Giao việc qua `ConductResearch`.
+5. Đánh giá sau mỗi lần delegation.
+6. Tiếp tục hoặc gọi `ResearchComplete`.
+
+**Researcher Agents** — mỗi agent một topic, context riêng. Ví dụ so sánh ba nền tảng: Researcher 1 → OpenAI, 2 → Anthropic, 3 → Google DeepMind. Mỗi agent trả về `compressed_research` để Supervisor tổng hợp.
+
+## 2. Thiết kế Supervisor prompt
+
+Bốn nguyên tắc:
+
+1. **Think like a manager**: đọc kỹ câu hỏi, quyết định cách chia việc, sau mỗi `ConductResearch` hỏi đã có gì / còn thiếu gì / đủ chưa / cần thêm không.
+2. **Heuristics**: ưu tiên một agent nếu không có lý do rõ để chạy song song; dừng khi đủ tin cậy; không gọi `ConductResearch` quá ba lần nếu vẫn chưa tìm được nguồn phù hợp.
+3. **`think_tool`**: lập kế hoạch trước khi delegate, đánh giá sau mỗi lần research.
+4. **Scaling**: fact-finding / list / ranking → một sub-agent; so sánh → có thể một sub-agent mỗi đối tượng. Subtopics phải rõ, độc lập, không chồng chéo.
+
+## 3. State và tools
+
+```python
+class SupervisorState(TypedDict):
+    supervisor_messages: Annotated[Sequence[BaseMessage], add_messages]
+    research_brief: str
+    notes: Annotated[list[str], operator.add] = []
+    research_iterations: int = 0
+    raw_notes: Annotated[list[str], operator.add] = []
+```
+
+| Field | Vai trò |
+|---|---|
+| `supervisor_messages` | Hội thoại điều phối |
+| `research_brief` | Yêu cầu tổng thể |
+| `notes` | Ghi chú đã xử lý |
+| `research_iterations` | Số vòng nghiên cứu |
+| `raw_notes` | Ghi chú thô từ sub-agents |
+
+`add_messages` và `operator.add` giúp nhiều agent đóng góp mà không ghi đè.
+
+```python
+@tool
+class ConductResearch(BaseModel):
+    """Tool for delegating a research task."""
+    research_topic: str = Field(
+        description="The topic to research. Should be a single topic "
+        "and described in high detail."
+    )
+
+@tool
+class ResearchComplete(BaseModel):
+    """Tool for indicating that research is complete."""
+    pass
+```
+
+`research_topic` phải mô tả đủ rõ để sub-agent làm độc lập. `ResearchComplete` báo kết thúc workflow.
+
+## 4. Triển khai Supervisor
+
+<StepSlider>
+
+<Step>
+
+**Config và giới hạn**
+
+```python
+supervisor_tool_list = [ConductResearch, ResearchComplete, think_tool]
+supervisor_model = init_chat_model(model="anthropic:claude-sonnet-4-6")
+supervisor_model_with_tools = supervisor_model.bind_tools(supervisor_tool_list)
+
+max_researcher_iterations = 6
+max_concurrent_researchers = 3
+```
+
+Tối đa ba Researcher chạy đồng thời; mỗi Researcher có giới hạn vòng lặp riêng theo config notebook.
+
+<Warning>
+Nhiều agent × nhiều tool calls dễ gặp HTTP 429 do rate limit. Cần theo dõi và có chiến lược retry/backoff.
+</Warning>
+
+</Step>
+
+<Step>
+
+**Trích notes từ ToolMessage**
+
+```python
+def get_notes_from_tool_calls(messages):
+    return [
+        tool_msg.content
+        for tool_msg in filter_messages(messages, include_types="tool")
+    ]
+```
+
+Mỗi Researcher trả `compressed_research` trong nội dung `ToolMessage`. Hàm này gom chúng cho bước tổng hợp.
+
+</Step>
+
+<Step>
+
+**Parallel research với `asyncio.gather`**
+
+```python
+coros = [
+    researcher_agent.ainvoke({
+        "researcher_messages": [
+            HumanMessage(content=tool_call["args"]["research_topic"])
+        ],
+        "research_topic": tool_call["args"]["research_topic"],
+    })
+    for tool_call in conduct_research_calls
+]
+
+tool_results = await asyncio.gather(*coros)
+```
+
+Thay vì `await` tuần tự từng researcher, tạo coroutine rồi chờ cùng lúc. Mỗi agent giữ context riêng; thời gian chờ gần bằng task chậm nhất trong giới hạn concurrent.
+
+</Step>
+
+<Step>
+
+**Aggregate + build graph**
+
+```python
+research_tool_messages = [
+    ToolMessage(
+        content=result.get("compressed_research", "Error synthesizing research report"),
+        name=tool_call["name"],
+        tool_call_id=tool_call["id"],
+    )
+    for result, tool_call in zip(tool_results, conduct_research_calls)
+]
+
+all_raw_notes = ["\n".join(result.get("raw_notes", [])) for result in tool_results]
+```
+
+Hai lớp dữ liệu: `compressed_research` để Supervisor reasoning; `raw_notes` giữ chi tiết.
+
+```python
+supervisor_builder = StateGraph(SupervisorState)
+supervisor_builder.add_node("supervisor", supervisor)
+supervisor_builder.add_node("supervisor_tools", supervisor_tools_node)
+supervisor_builder.add_edge(START, "supervisor")
+supervisor_agent = supervisor_builder.compile()
+```
+
+Luồng: `START → supervisor ⇄ supervisor_tools` (ConductResearch → parallel researchers → aggregate → quay lại supervisor; hoặc ResearchComplete → END).
+
+</Step>
+
+</StepSlider>
+
+## 5. Chạy Supervisor
+
+Ví dụ brief: xếp hạng coffee shops San Francisco theo coffee quality, ưu tiên official sites, Coffee Review, SCA, Google/Yelp.
+
+```python
+result = await supervisor_agent.ainvoke({
+    "supervisor_messages": [HumanMessage(content=research_brief)]
+})
+```
+
+Brief dài với nhiều tiêu chí **không tự động** nghĩa là cần nhiều agents. Supervisor phải hỏi: các tiêu chí đó có tạo thành hướng nghiên cứu **độc lập** không?
+
+## 6. LangGraph Studio
+
+```json
+{
+  "research_agent_supervisor": "./src/deep_research_from_scratch/multi_agent_supervisor.py:supervisor_agent"
+}
+```
+
+```bash
+uvx --refresh \
+  --from "langgraph-cli[inmem]" \
+  --with-editable . \
+  --python 3.11 \
+  langgraph dev --allow-blocking
+```
+
+Chọn `research_agent_supervisor` để xem graph, delegation và kết quả từng Researcher.
+
+## 7. Đánh giá parallelization với LangSmith
+
+Dataset `deep_research_supervisor_parallelism` kiểm tra **quyết định số thread**, không phải chất lượng nội dung:
+
+| Input | Kỳ vọng |
+|---|---:|
+| `Compare OpenAI vs Gemini deep research.` | 2 threads |
+| `What are the top three Chinese restaurants in Chelsea, Manhattan` | 1 thread |
+
+```python
+def evaluate_parallelism(outputs, reference_outputs):
+    tool_calls = outputs["output"].update["supervisor_messages"][-1].tool_calls
+    return {
+        "key": "correct_next_step",
+        "score": len(tool_calls) == reference_outputs["num_expected_threads"],
+    }
+
+await langsmith_client.aevaluate(
+    target_func,
+    data=dataset_name,
+    evaluators=[evaluate_parallelism],
+    experiment_prefix="Supervisor Parallelism",
+)
+```
+
+So sánh tạo hai hướng độc lập; list trong cùng khu vực không cần chia — bias towards single agent.
+
+## Takeaway
+
+1. **Context isolation** — mỗi Researcher một context, giảm clash giữa chủ đề.
+2. **Selective parallelization** — chỉ chia khi subtopics thật sự độc lập.
+3. **`asyncio.gather`** — chạy research độc lập đồng thời trong giới hạn concurrent.
+4. **Aggregate hai lớp** — compressed cho reasoning, raw notes cho bằng chứng.
+5. **Đánh giá quyết định** bằng LangSmith dataset, không chỉ chạy thử cảm tính.
+
+Supervisor làm planning/orchestration; Researcher Agents làm từng topic; async tăng hiệu quả; LangSmith kiểm soát parallelization. Nền tảng để hệ thống Agentic Research mở rộng và dễ quan sát hơn.

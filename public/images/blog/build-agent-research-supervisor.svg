@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" width="840" height="340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e96a45" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9ca3af" />
+    </marker>
+  </defs>
+
+  <rect width="840" height="340" rx="12" fill="#222222" />
+
+  <text x="420" y="34" text-anchor="middle" fill="#f3f4f6" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">
+    Multi-Agent Research Supervisor
+  </text>
+
+  <g font-family="Inter, system-ui, sans-serif" text-anchor="middle">
+    <!-- Brief -->
+    <rect x="24" y="110" width="120" height="60" rx="10" fill="#2e2e2e" stroke="#525252" stroke-width="1.2" />
+    <text x="84" y="136" fill="#f3f4f6" font-size="13" font-weight="600">Research Brief</text>
+    <text x="84" y="154" fill="#9ca3af" font-size="10">yêu cầu phức tạp</text>
+
+    <!-- Supervisor -->
+    <rect x="184" y="100" width="170" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="269" y="130" fill="#e96a45" font-size="13" font-weight="600">Supervisor</text>
+    <text x="269" y="148" fill="#9ca3af" font-size="10">plan · delegate · assess</text>
+    <text x="269" y="164" fill="#9ca3af" font-size="10">Claude + think_tool</text>
+
+    <!-- Tools node -->
+    <rect x="400" y="100" width="160" height="80" rx="10" fill="#2e2e2e" stroke="#e96a45" stroke-width="1.8" />
+    <text x="480" y="130" fill="#e96a45" font-size="13" font-weight="600">supervisor_tools</text>
+    <text x="480" y="148" fill="#9ca3af" font-size="10">ConductResearch</text>
+    <text x="480" y="164" fill="#9ca3af" font-size="10">ResearchComplete</text>
+
+    <!-- Researchers -->
+    <rect x="610" y="48" width="206" height="48" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" />
+    <text x="713" y="70" fill="#f3f4f6" font-size="12" font-weight="600">Researcher 1</text>
+    <text x="713" y="86" fill="#9ca3af" font-size="10">topic A · context riêng</text>
+
+    <rect x="610" y="108" width="206" height="48" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" />
+    <text x="713" y="130" fill="#f3f4f6" font-size="12" font-weight="600">Researcher 2</text>
+    <text x="713" y="146" fill="#9ca3af" font-size="10">topic B · asyncio.gather</text>
+
+    <rect x="610" y="168" width="206" height="48" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" />
+    <text x="713" y="190" fill="#f3f4f6" font-size="12" font-weight="600">Researcher 3</text>
+    <text x="713" y="206" fill="#9ca3af" font-size="10">topic C · max 3 concurrent</text>
+
+    <!-- Eval note -->
+    <rect x="184" y="236" width="376" height="50" rx="10" fill="#282828" stroke="#404040" stroke-width="1.2" stroke-dasharray="5,4" />
+    <text x="372" y="258" fill="#f3f4f6" font-size="12" font-weight="600">Selective Parallelization · LangSmith</text>
+    <text x="372" y="276" fill="#9ca3af" font-size="10">So sánh → 2 threads · Danh sách → 1 thread</text>
+  </g>
+
+  <line x1="144" y1="140" x2="177" y2="140" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="354" y1="140" x2="393" y2="140" stroke="#e96a45" stroke-width="1.8" marker-end="url(#arrow)" />
+
+  <line x1="560" y1="120" x2="603" y2="72" stroke="#e96a45" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="560" y1="140" x2="603" y2="132" stroke="#e96a45" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="560" y1="160" x2="603" y2="192" stroke="#e96a45" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <!-- loop back -->
+  <path d="M 480 180 L 480 220 L 269 220 L 269 180" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-muted)" />
+  <text x="374" y="214" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="10">aggregate → assess</text>
+
+  <text x="420" y="316" text-anchor="middle" fill="#9ca3af" font-family="Inter, system-ui, sans-serif" font-size="11">
+    Không phải cứ brief dài là cần nhiều agents — chỉ parallelize khi các chủ đề độc lập.
+  </text>
+</svg>
