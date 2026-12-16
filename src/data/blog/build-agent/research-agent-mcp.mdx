@@ -1,0 +1,281 @@
+---
+title: "MCP"
+author: "Daniel Nguyen"
+tags:
+  - "Build Agent"
+  - "Deep Research"
+  - "MCP"
+  - "LangGraph"
+  - "LangChain"
+  - "Python"
+date: "2027-02-03"
+thumbnailText: "Research Agent"
+description: "Kết nối Filesystem MCP qua MultiServerMCPClient, bind tools vào Claude trong LangGraph, và nén kết quả research mà không tự bịa khi thiếu bằng chứng."
+---
+
+LLM có thể suy luận, nhưng để nghiên cứu thực tế agent cần đọc tài liệu, truy cập filesystem, dùng công cụ bên ngoài rồi tổng hợp kết quả. Thay vì tự viết từng tool filesystem, bài này dùng **Model Context Protocol (MCP)** và **LangChain MCP Adapters** để gắn tools theo giao thức chuẩn vào Research Agent trên LangGraph.
+
+![Research Agent với MCP](/images/blog/build-agent-research-mcp.svg)
+
+## 1. Kiến trúc
+
+| Thành phần | Vai trò |
+|---|---|
+| LangGraph | Điều phối workflow và state |
+| LangChain | LLM + tools |
+| MCP | Chuẩn kết nối agent với công cụ ngoài |
+| `MultiServerMCPClient` | Kết nối MCP Server |
+| Filesystem MCP Server | Tools đọc/ghi/list/search file |
+| Claude Sonnet 4.6 | Research, reasoning, tool calling |
+| GPT-4.1 | Compression |
+
+Luồng: Research Brief → agent lấy MCP tools → LLM quyết định tool → `tool_node` thực thi qua MCP → phân tích lại → nén → trả kết quả.
+
+## 2. MCP là gì?
+
+MCP chuẩn hóa cách ứng dụng AI nối với dữ liệu và tools. Bạn dựng MCP Server một lần; nhiều client dùng cùng giao thức. Ví dụ: Filesystem, Database, GitHub, Browser, dịch vụ third-party.
+
+### Filesystem MCP Server
+
+| Nhóm | Tools |
+|---|---|
+| File | `read_file`, `write_file`, `edit_file`, `read_multiple_files` |
+| Directory | `create_directory`, `list_directory`, `move_file` |
+| Search | `search_files`, `get_file_info`, `list_allowed_directories` |
+
+Server giới hạn quyền vào thư mục được phép — agent không tùy ý đọc cả máy.
+
+## 3. Kết nối MCP với LangChain
+
+```bash
+pip install langchain-mcp-adapters
+```
+
+```python
+from langchain_mcp_adapters.client import MultiServerMCPClient
+import os
+
+sample_docs_path = os.path.abspath("./files/")
+
+mcp_config = {
+    "filesystem": {
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", sample_docs_path],
+        "transport": "stdio",
+    }
+}
+
+client = MultiServerMCPClient(mcp_config)
+tools = await client.get_tools()
+```
+
+- `filesystem`: tên server trong config.
+- `command` / `args`: khởi chạy `@modelcontextprotocol/server-filesystem`, giới hạn `./files/`.
+- `transport: "stdio"`: giao tiếp qua stdin/stdout của subprocess.
+
+`get_tools()` là **async**: client hỏi server lấy name, description, parameters. Adapter đổi MCP tools sang dạng LangChain để `bind_tools()` như tool thường.
+
+## 4. Xây Research Agent
+
+<StepSlider>
+
+<Step>
+
+**Hai model + Lazy MCP Client**
+
+```python
+compress_model = init_chat_model(model="openai:gpt-4.1", max_tokens=32000)
+model = init_chat_model(model="anthropic:claude-sonnet-4-6")
+
+_client = None
+
+def get_mcp_client():
+    global _client
+    if _client is None:
+        _client = MultiServerMCPClient(mcp_config)
+    return _client
+```
+
+Claude làm research/tool calling; GPT-4.1 nén kết quả. Lazy init chỉ tạo client khi cần: tránh resource sớm, ổn định hơn với vòng đời client trên LangGraph Platform, tách import module khỏi kết nối MCP.
+
+</Step>
+
+<Step>
+
+**`llm_call`: lấy MCP tools rồi bind**
+
+```python
+async def llm_call(state: ResearcherState):
+    client = get_mcp_client()
+    mcp_tools = await client.get_tools()
+    tools = mcp_tools + [think_tool]
+    model_with_tools = model.bind_tools(tools)
+
+    return {
+        "researcher_messages": [
+            model_with_tools.invoke(
+                [SystemMessage(content=research_agent_prompt_with_mcp.format(date=get_today_str()))]
+                + state["researcher_messages"]
+            )
+        ]
+    }
+```
+
+Agent vừa có filesystem tools vừa có `think_tool` để reflection. LLM tự quyết định gọi tool hay không dựa trên schema và description.
+
+</Step>
+
+<Step>
+
+**`tool_node`: sync vs async**
+
+```python
+async def tool_node(state: ResearcherState):
+    tool_calls = state["researcher_messages"][-1].tool_calls
+    client = get_mcp_client()
+    tools = (await client.get_tools()) + [think_tool]
+    tools_by_name = {tool.name: tool for tool in tools}
+
+    observations = []
+    for tool_call in tool_calls:
+        tool = tools_by_name[tool_call["name"]]
+        if tool_call["name"] == "think_tool":
+            observation = tool.invoke(tool_call["args"])
+        else:
+            observation = await tool.ainvoke(tool_call["args"])
+        observations.append(observation)
+
+    tool_outputs = [
+        ToolMessage(content=obs, name=tc["name"], tool_call_id=tc["id"])
+        for obs, tc in zip(observations, tool_calls)
+    ]
+    return {"researcher_messages": tool_outputs}
+```
+
+`think_tool` dùng `invoke` (sync); MCP tools dùng `ainvoke` (async). `tool_call_id` gắn kết quả với đúng lời gọi của LLM.
+
+</Step>
+
+<Step>
+
+**Compress, routing, compile**
+
+```python
+def compress_research(state: ResearcherState):
+    messages = (
+        [SystemMessage(content=compress_research_system_prompt.format(date=get_today_str()))]
+        + state.get("researcher_messages", [])
+        + [HumanMessage(content=compress_research_human_message)]
+    )
+    response = compress_model.invoke(messages)
+    raw_notes = [
+        str(m.content)
+        for m in filter_messages(state["researcher_messages"], include_types=["tool", "ai"])
+    ]
+    return {
+        "compressed_research": str(response.content),
+        "raw_notes": ["\n".join(raw_notes)],
+    }
+
+def should_continue(state: ResearcherState):
+    last_message = state["researcher_messages"][-1]
+    return "tool_node" if last_message.tool_calls else "compress_research"
+
+builder = StateGraph(ResearcherState, output_schema=ResearcherOutputState)
+builder.add_node("llm_call", llm_call)
+builder.add_node("tool_node", tool_node)
+builder.add_node("compress_research", compress_research)
+builder.add_edge(START, "llm_call")
+builder.add_conditional_edges(
+    "llm_call",
+    should_continue,
+    {"tool_node": "tool_node", "compress_research": "compress_research"},
+)
+builder.add_edge("tool_node", "llm_call")
+builder.add_edge("compress_research", END)
+agent_mcp = builder.compile()
+```
+
+Agentic loop: `llm_call ⇄ tool_node` cho đến khi không còn tool calls, rồi compress.
+
+</Step>
+
+</StepSlider>
+
+<Note>
+MCP tools gọi `await` tuần tự trong notebook — async không đồng nghĩa chạy song song. Production có thể cân nhắc `asyncio.gather` kèm giới hạn concurrency. `llm_call` vẫn dùng `model.invoke()` sync; tối ưu end-to-end có thể chuyển sang `ainvoke()` nếu provider hỗ trợ.
+</Note>
+
+## 5. Chạy thử: coffee shops SF
+
+Gửi research brief (ưu tiên coffee quality, expert reviews, official sources) rồi:
+
+```python
+result = await agent_mcp.ainvoke({
+    "researcher_messages": [HumanMessage(content=research_brief)]
+})
+
+format_messages(result["researcher_messages"])
+Markdown(result["compressed_research"])
+```
+
+Filesystem mẫu có thể chỉ có thông tin cơ bản về Blue Bottle, Philz, Sightglass… mà thiếu scores, certifications hay rating mới. Agent tốt phải **phân biệt đã tìm thấy vs chưa có bằng chứng**, không tự bịa để lấp khoảng trống.
+
+## 6. STDIO vs HTTP transport
+
+| Tiêu chí | STDIO | HTTP |
+|---|---|---|
+| Server | Local subprocess | Remote |
+| Giao tiếp | stdin/stdout | HTTP |
+| Auth | Phụ thuộc môi trường | Thường cần token |
+| Use case | Local tools (filesystem) | External services |
+
+```python
+# STDIO — local
+{"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/docs"], "transport": "stdio"}}
+
+# HTTP — remote (ví dụ minh họa)
+{"remote_service": {"url": "https://mcp.example.com/sse", "transport": "http", "headers": {"Authorization": "Bearer ..."}}}
+```
+
+Endpoint và auth thực tế theo tài liệu MCP Server tương ứng.
+
+## 7. LangGraph Studio
+
+Trong `langgraph.json`:
+
+```json
+{
+  "research_agent_mcp": "./src/deep_research_from_scratch/research_agent_mcp.py:agent_mcp"
+}
+```
+
+```bash
+uvx --refresh \
+  --from "langgraph-cli[inmem]" \
+  --with-editable . \
+  --python 3.11 \
+  langgraph dev --allow-blocking
+```
+
+Chọn `research_agent_mcp` để xem graph, state, tool calls và kết quả từng bước.
+
+## 8. Production checklist
+
+1. **Security**: chỉ mở thư mục cần thiết, giới hạn đọc/ghi.
+2. **Lifecycle**: kiểm tra reconnect và cleanup; đừng phụ thuộc `_client` global mơ hồ.
+3. **Async**: cân nhắc song song có kiểm soát concurrency và lỗi từng tool.
+4. **Error handling**: server không lên, tool thiếu, timeout, invalid args, service ngoài chết.
+5. **Research quality**: provenance, thời gian cập nhật, độ tin cậy — không chỉ tin LLM.
+6. **Observability**: LangSmith cho LLM calls, tools, latency, token, lỗi.
+
+## Takeaway
+
+1. **MCP** chuẩn hóa tích hợp tools; không cần viết từng adapter riêng.
+2. **LangChain MCP Adapters** cầu nối MCP → LangChain tools.
+3. **LangGraph** giữ state và điều phối agentic loop.
+4. **Lazy client + `ainvoke`** phù hợp vòng đời và I/O của MCP.
+5. **Compression** kiểm soát context; **raw notes** giữ bằng chứng.
+6. **Thiếu dữ liệu thì nói thiếu** — đừng bịa để hoàn thành brief.
+
+MCP giải quyết kết nối công cụ, LangChain gắn LLM với tools, LangGraph điều phối workflow. Ba lớp này là nền để agent nghiên cứu trên tài liệu và dịch vụ bên ngoài.
